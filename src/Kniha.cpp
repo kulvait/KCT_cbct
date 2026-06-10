@@ -11,12 +11,7 @@ void Kniha::addOptString(std::string option)
     }
 }
 
-int Kniha::initializeOpenCL(uint32_t platformID,
-                            uint32_t* deviceIds,
-                            uint32_t deviceIdsLength,
-                            std::string xpath,
-                            bool debug,
-                            bool relaxed)
+int Kniha::initializeOpenCL(uint32_t platformID, uint32_t* deviceIds, uint32_t deviceIdsLength, std::string xpath, bool debug, bool relaxed)
 {
     if(openCLInitialized)
     {
@@ -56,31 +51,44 @@ int Kniha::initializeOpenCL(uint32_t platformID,
     }
     cl::Context tmp(devices);
     context = std::make_shared<cl::Context>(tmp);
-
-    // Debug info
-    // https://software.intel.com/en-us/openclsdk-devguide-enabling-debugging-in-opencl-runtime
-    std::string clFile;
-    std::string sourceText;
-    // clFile = io::xprintf("%s/opencl/allsources.cl", xpath.c_str());
-    std::string tmpDir = std::experimental::filesystem::temp_directory_path().string();
-    std::srand(std::time(nullptr));
-    if(!debug)
-    {
-        unsigned int randomNumber = std::rand();
-        clFile = io::xprintf("%s/allsources_%d.cl", tmpDir.c_str(), randomNumber);
-    } else
-    {
-        clFile = io::xprintf("%s/allsources.cl", tmpDir.c_str());
-    }
+    // Add the include path for included OpenCL kernels.
     std::vector<std::string> clFilesXpath;
     for(std::string f : CLFiles)
     {
         LOGD << io::xprintf("Including file %s", f.c_str());
         clFilesXpath.push_back(io::xprintf("%s/%s", xpath.c_str(), f.c_str()));
     }
-    io::concatenateTextFiles(clFile, true, clFilesXpath);
-    std::string allSources = io::fileToString(clFile);
-    program = std::make_shared<cl::Program>(*context, allSources);
+    // Concatenate all OpenCL source files into allSourcesText string
+    std::string allSourcesText = io::filesToString(clFilesXpath);
+    program = std::make_shared<cl::Program>(*context, allSourcesText);
+    // Create on disk clFile for debugging purposes
+    // Debug info
+    // https://software.intel.com/en-us/openclsdk-devguide-enabling-debugging-in-opencl-runtime
+    std::string clFile;
+    // clFile = io::xprintf("%s/opencl/allsources.cl", xpath.c_str());
+    namespace fs = std::experimental::filesystem;
+    std::string kctTmpDir = (fs::temp_directory_path() / "kct").string();
+    fs::create_directories(kctTmpDir);
+    if(!debug)
+    {
+        std::random_device rd;
+        std::mt19937 gen(rd());
+        std::uniform_int_distribution<unsigned int> dist;
+        unsigned int randomNumber = dist(gen);
+        auto now = std::chrono::system_clock::now();
+        auto time_t_now = std::chrono::system_clock::to_time_t(now);
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+        std::tm tm_now;
+        localtime_r(&time_t_now, &tm_now);
+        std::ostringstream oss;
+        oss << std::put_time(&tm_now, "%Y%m%d_%H%M%S") << "_" << std::setfill('0') << std::setw(3) << ms;
+        clFile = io::xprintf("%s/allsources_%s_%u.cl", kctTmpDir.c_str(), oss.str().c_str(), randomNumber);
+    } else
+    {
+        clFile = io::xprintf("%s/allsources.cl", kctTmpDir.c_str());
+    }
+    io::stringToFile(clFile, true, allSourcesText);
+
     if(relaxed)
     {
         optstrings.emplace_back("-DRELAXED");
@@ -101,11 +109,8 @@ int Kniha::initializeOpenCL(uint32_t platformID,
         optstrings.emplace_back("-Werror");
     }
     // Join operation
-    std::string options
-        = std::accumulate(std::begin(optstrings), std::end(optstrings), std::string(""),
-                          [](const std::string& A, const std::string& B) {
-                              return B.empty() ? A : (A.empty() ? B : A + " " + B);
-                          });
+    std::string options = std::accumulate(std::begin(optstrings), std::end(optstrings), std::string(""),
+                                          [](const std::string& A, const std::string& B) { return B.empty() ? A : (A.empty() ? B : A + " " + B); });
     LOGI << io::xprintf("Building file %s with options : %s", clFile.c_str(), options.c_str());
     cl_int inf = program->build(devices, options.c_str());
     if(inf != CL_SUCCESS)
@@ -150,9 +155,7 @@ int Kniha::initializeOpenCL(uint32_t platformID,
             }
             std::string name = dev.getInfo<CL_DEVICE_NAME>();
             std::string buildlog = program->getBuildInfo<CL_PROGRAM_BUILD_LOG>(dev);
-            LOGE << io::xprintf("Device %s, status %s LOG:", name.c_str(), status.c_str())
-                 << std::endl
-                 << buildlog << std::endl;
+            LOGE << io::xprintf("Device %s, status %s LOG:", name.c_str(), status.c_str()) << std::endl << buildlog << std::endl;
         }
         return -3;
     }
@@ -183,10 +186,8 @@ int Kniha::initializeOpenCL(uint32_t platformID,
         devices_maxWorkGroupSize.push_back(util::OpenCLManager::maxWGS(devices[i]));
         devices_localMemBytesize.push_back(util::OpenCLManager::localMemSize(devices[i]));
     }
-    maxWorkGroupSize
-        = *std::min_element(devices_maxWorkGroupSize.begin(), devices_maxWorkGroupSize.end());
-    localMemBytesize
-        = *std::min_element(devices_localMemBytesize.begin(), devices_localMemBytesize.end());
+    maxWorkGroupSize = *std::min_element(devices_maxWorkGroupSize.begin(), devices_maxWorkGroupSize.end());
+    localMemBytesize = *std::min_element(devices_localMemBytesize.begin(), devices_localMemBytesize.end());
     openCLInitialized = true;
     return 0;
 }
@@ -200,8 +201,7 @@ void Kniha::CLINCLUDEbackprojector()
         std::string str = "FLOATcutting_voxel_backproject";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -214,8 +214,7 @@ void Kniha::CLINCLUDEbackprojector_minmax()
         std::string str = "FLOATcutting_voxel_minmaxbackproject";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -228,8 +227,7 @@ void Kniha::CLINCLUDEbackprojector_siddon()
         std::string str = "FLOATsiddon_backproject";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -242,8 +240,7 @@ void Kniha::CLINCLUDEbackprojector_tt()
         std::string str = "FLOATta3_backproject";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -256,8 +253,7 @@ void Kniha::CLINCLUDEcenterVoxelProjector()
         std::string str = "FLOATcenter_voxel_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -272,8 +268,7 @@ void Kniha::CLINCLUDEjacobiPreconditionedBackprojector()
         std::string str = "FLOATjacobiPreconditionedCutting_voxel_backproject";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -286,8 +281,7 @@ void Kniha::CLINCLUDEjacobiPreconditionedProjector()
         std::string str = "FLOATjacobiPreconditionedCutting_voxel_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -300,8 +294,7 @@ void Kniha::CLINCLUDEprecomputeJacobiPreconditioner()
         std::string str = "FLOATcutting_voxel_jacobiPreconditionerVector";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -314,8 +307,7 @@ void Kniha::CLINCLUDEprojector()
         std::string str = "FLOATcutting_voxel_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -328,8 +320,7 @@ void Kniha::CLINCLUDEprojector_cvp_barrier()
         std::string str = "FLOATcutting_voxel_project_barrier";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -342,8 +333,7 @@ void Kniha::CLINCLUDEprojector_old()
         std::string str = "OLD_FLOATcutting_voxel_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -356,8 +346,7 @@ void Kniha::CLINCLUDEprojector_siddon()
         std::string str = "FLOATsiddon_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -370,8 +359,7 @@ void Kniha::CLINCLUDEprojector_tt()
         std::string str = "FLOATta3_project";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -384,15 +372,13 @@ void Kniha::CLINCLUDErescaleProjections()
         std::string str = "FLOATrescale_projections_cos";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr01 = FLOATrescale_projections_exact;
         str = "FLOATrescale_projections_exact";
         if(ptr01 == nullptr)
         {
-            ptr01 = std::make_shared<std::remove_reference<decltype(*ptr01)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr01 = std::make_shared<std::remove_reference<decltype(*ptr01)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -405,23 +391,20 @@ void Kniha::CLINCLUDEutils()
         std::string str = "FLOATvector_NormSquarePartial";
         if(ptr == nullptr)
         {
-            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr01 = FLOATvector_SumPartial;
         str = "FLOATvector_SumPartial";
         if(ptr01 == nullptr)
         {
-            ptr01 = std::make_shared<std::remove_reference<decltype(*ptr01)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr01 = std::make_shared<std::remove_reference<decltype(*ptr01)>::type>(cl::Kernel(program, str.c_str()));
         };
         {
             auto& ptr = FLOATvector_MaxPartial;
             str = "FLOATvector_MaxPartial";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         auto& ptr02 = FLOATvector_NormSquarePartial_barrier;
@@ -429,8 +412,7 @@ void Kniha::CLINCLUDEutils()
         if(ptr02 == nullptr)
         {
             cl_int err;
-            ptr02 = std::make_shared<std::remove_reference<decltype(*ptr02)>::type>(
-                cl::Kernel(program, str.c_str(), &err));
+            ptr02 = std::make_shared<std::remove_reference<decltype(*ptr02)>::type>(cl::Kernel(program, str.c_str(), &err));
             if(err != CL_SUCCESS)
             {
                 LOGE << io::xprintf("Error %d kernel %s", err, str.c_str());
@@ -440,16 +422,14 @@ void Kniha::CLINCLUDEutils()
         str = "FLOATvector_SumPartial_barrier";
         if(ptr03 == nullptr)
         {
-            ptr03 = std::make_shared<std::remove_reference<decltype(*ptr03)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr03 = std::make_shared<std::remove_reference<decltype(*ptr03)>::type>(cl::Kernel(program, str.c_str()));
         };
         {
             auto& ptr = FLOATvector_MaxPartial_barrier;
             str = "FLOATvector_MaxPartial_barrier";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -459,8 +439,7 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_L1L2norm_barrier";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -470,73 +449,63 @@ void Kniha::CLINCLUDEutils()
             str = "vector_L1L2norm_barrier";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         auto& ptr04 = vector_NormSquarePartial;
         str = "vector_NormSquarePartial";
         if(ptr04 == nullptr)
         {
-            ptr04 = std::make_shared<std::remove_reference<decltype(*ptr04)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr04 = std::make_shared<std::remove_reference<decltype(*ptr04)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr05 = vector_SumPartial;
         str = "vector_SumPartial";
         if(ptr05 == nullptr)
         {
-            ptr05 = std::make_shared<std::remove_reference<decltype(*ptr05)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr05 = std::make_shared<std::remove_reference<decltype(*ptr05)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr06 = vector_NormSquarePartial_barrier;
         str = "vector_NormSquarePartial_barrier";
         if(ptr06 == nullptr)
         {
-            ptr06 = std::make_shared<std::remove_reference<decltype(*ptr06)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr06 = std::make_shared<std::remove_reference<decltype(*ptr06)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr07 = vector_SumPartial_barrier;
         str = "vector_SumPartial_barrier";
         if(ptr07 == nullptr)
         {
-            ptr07 = std::make_shared<std::remove_reference<decltype(*ptr07)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr07 = std::make_shared<std::remove_reference<decltype(*ptr07)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr08 = vector_ScalarProductPartial_barrier;
         str = "vector_ScalarProductPartial_barrier";
         if(ptr08 == nullptr)
         {
-            ptr08 = std::make_shared<std::remove_reference<decltype(*ptr08)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr08 = std::make_shared<std::remove_reference<decltype(*ptr08)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr09 = FLOATvector_zero;
         str = "FLOATvector_zero";
         if(ptr09 == nullptr)
         {
-            ptr09 = std::make_shared<std::remove_reference<decltype(*ptr09)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr09 = std::make_shared<std::remove_reference<decltype(*ptr09)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr10 = FLOATvector_zero_infinite_values;
         str = "FLOATvector_zero_infinite_values";
         if(ptr10 == nullptr)
         {
-            ptr10 = std::make_shared<std::remove_reference<decltype(*ptr10)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr10 = std::make_shared<std::remove_reference<decltype(*ptr10)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr11 = FLOATvector_scale;
         str = "FLOATvector_scale";
         if(ptr11 == nullptr)
         {
-            ptr11 = std::make_shared<std::remove_reference<decltype(*ptr11)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr11 = std::make_shared<std::remove_reference<decltype(*ptr11)>::type>(cl::Kernel(program, str.c_str()));
         };
         {
             auto& ptr = FLOATvector_sqrt;
             str = "FLOATvector_sqrt";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -544,45 +513,39 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_square";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         auto& ptr13 = FLOATvector_invert;
         str = "FLOATvector_invert";
         if(ptr13 == nullptr)
         {
-            ptr13 = std::make_shared<std::remove_reference<decltype(*ptr13)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr13 = std::make_shared<std::remove_reference<decltype(*ptr13)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr14 = FLOATvector_invert_except_zero;
         str = "FLOATvector_invert_except_zero";
         if(ptr14 == nullptr)
         {
-            ptr14 = std::make_shared<std::remove_reference<decltype(*ptr14)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr14 = std::make_shared<std::remove_reference<decltype(*ptr14)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr15 = FLOATvector_substitute_greater_than;
         str = "FLOATvector_substitute_greater_than";
         if(ptr15 == nullptr)
         {
-            ptr15 = std::make_shared<std::remove_reference<decltype(*ptr15)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr15 = std::make_shared<std::remove_reference<decltype(*ptr15)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr16 = FLOATvector_substitute_lower_than;
         str = "FLOATvector_substitute_lower_than";
         if(ptr16 == nullptr)
         {
-            ptr16 = std::make_shared<std::remove_reference<decltype(*ptr16)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr16 = std::make_shared<std::remove_reference<decltype(*ptr16)>::type>(cl::Kernel(program, str.c_str()));
         };
         {
             auto& ptr17 = FLOATvector_copy;
             str = "FLOATvector_copy";
             if(ptr17 == nullptr)
             {
-                ptr17 = std::make_shared<std::remove_reference<decltype(*ptr17)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr17 = std::make_shared<std::remove_reference<decltype(*ptr17)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -590,8 +553,7 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_copy_offset";
             if(ptr18 == nullptr)
             {
-                ptr18 = std::make_shared<std::remove_reference<decltype(*ptr18)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr18 = std::make_shared<std::remove_reference<decltype(*ptr18)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -599,8 +561,7 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_copy_offsets";
             if(ptr19 == nullptr)
             {
-                ptr19 = std::make_shared<std::remove_reference<decltype(*ptr19)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr19 = std::make_shared<std::remove_reference<decltype(*ptr19)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -608,8 +569,7 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_A_equals_cB";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -617,8 +577,7 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_A_equals_A_plus_cB";
             if(ptr20 == nullptr)
             {
-                ptr20 = std::make_shared<std::remove_reference<decltype(*ptr20)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr20 = std::make_shared<std::remove_reference<decltype(*ptr20)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         {
@@ -626,58 +585,50 @@ void Kniha::CLINCLUDEutils()
             str = "FLOATvector_C_equals_Ad_plus_Be";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             }
         }
         auto& ptr21 = FLOATvector_A_equals_Ac_plus_B;
         str = "FLOATvector_A_equals_Ac_plus_B";
         if(ptr21 == nullptr)
         {
-            ptr21 = std::make_shared<std::remove_reference<decltype(*ptr21)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr21 = std::make_shared<std::remove_reference<decltype(*ptr21)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr22 = FLOATvector_A_equals_A_times_B;
         str = "FLOATvector_A_equals_A_times_B";
         if(ptr22 == nullptr)
         {
-            ptr22 = std::make_shared<std::remove_reference<decltype(*ptr22)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr22 = std::make_shared<std::remove_reference<decltype(*ptr22)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr23 = FLOATvector_C_equals_A_times_B;
         str = "FLOATvector_C_equals_A_times_B";
         if(ptr23 == nullptr)
         {
-            ptr23 = std::make_shared<std::remove_reference<decltype(*ptr23)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr23 = std::make_shared<std::remove_reference<decltype(*ptr23)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr24 = FLOATvector_A_equals_A_plus_cB_offset;
         str = "FLOATvector_A_equals_A_plus_cB_offset";
         if(ptr24 == nullptr)
         {
-            ptr24 = std::make_shared<std::remove_reference<decltype(*ptr24)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr24 = std::make_shared<std::remove_reference<decltype(*ptr24)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr25 = FLOATvector_B_equals_A_plus_B_offsets;
         str = "FLOATvector_B_equals_A_plus_B_offsets";
         if(ptr25 == nullptr)
         {
-            ptr25 = std::make_shared<std::remove_reference<decltype(*ptr25)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr25 = std::make_shared<std::remove_reference<decltype(*ptr25)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr26 = FLOATvector_A_equals_A_plus_cB_offsets;
         str = "FLOATvector_A_equals_A_plus_cB_offsets";
         if(ptr26 == nullptr)
         {
-            ptr26 = std::make_shared<std::remove_reference<decltype(*ptr26)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr26 = std::make_shared<std::remove_reference<decltype(*ptr26)>::type>(cl::Kernel(program, str.c_str()));
         };
         auto& ptr27 = FLOATvector_A_equals_Ac_plus_Bd;
         str = "FLOATvector_A_equals_Ac_plus_Bd";
         if(ptr27 == nullptr)
         {
-            ptr27 = std::make_shared<std::remove_reference<decltype(*ptr27)>::type>(
-                cl::Kernel(program, str.c_str()));
+            ptr27 = std::make_shared<std::remove_reference<decltype(*ptr27)>::type>(cl::Kernel(program, str.c_str()));
         };
     });
 }
@@ -691,8 +642,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_2Dconvolution3x3ZeroBoundary";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -700,8 +650,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_2Dconvolution3x3ReflectionBoundary";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -709,8 +658,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DconvolutionGradientSobelFeldmanZeroBoundary";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -718,8 +666,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DconvolutionGradientSobelFeldmanReflectionBoundary";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -727,8 +674,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DconvolutionLaplaceZeroBoundary";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -736,8 +682,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DconvolutionGradientFarid5x5x5";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -745,8 +690,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DconvolutionGradientFarid5x5";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -754,8 +698,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_3DisotropicGradient";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -763,8 +706,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_2DisotropicGradient";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -772,8 +714,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_isotropicBackDx";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -781,8 +722,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_isotropicBackDy";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -790,8 +730,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_isotropicBackDz";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -799,8 +738,7 @@ void Kniha::CLINCLUDEconvolution()
             std::string str = "FLOATvector_isotropicBackDivergence2D";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -817,8 +755,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_2point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -826,8 +763,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_2point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -835,8 +771,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_3point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -844,8 +779,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_3point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -853,8 +787,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_4point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -862,8 +795,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_4point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -871,8 +803,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_5point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -880,8 +811,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_5point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -889,8 +819,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_6point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -898,8 +827,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_6point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -907,8 +835,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_7point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -916,8 +843,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_forwardDifference_7point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -925,8 +851,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_centralDifference_3point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -934,8 +859,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_centralDifference_3point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -943,8 +867,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_centralDifference_5point";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -952,8 +875,7 @@ void Kniha::CLINCLUDEgradient()
             std::string str = "FLOATvector_Gradient2D_centralDifference_5point_adjoint";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -968,8 +890,7 @@ void Kniha::CLINCLUDEproximal()
             std::string str = "FLOATvector_infProjectionToLambda2DBall";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -977,8 +898,7 @@ void Kniha::CLINCLUDEproximal()
             std::string str = "FLOATvector_distL1ProxSoftThreasholding";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -993,8 +913,7 @@ void Kniha::CLINCLUDEpbct_cvp()
             std::string str = "FLOAT_pbct_cutting_voxel_project";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -1002,8 +921,7 @@ void Kniha::CLINCLUDEpbct_cvp()
             std::string str = "FLOAT_pbct_cutting_voxel_backproject";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -1018,8 +936,7 @@ void Kniha::CLINCLUDEpbct_cvp_barrier()
             std::string str = "FLOAT_pbct_cutting_voxel_project_barrier";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -1034,8 +951,7 @@ void Kniha::CLINCLUDEpbct2d_cvp()
             std::string str = "FLOAT_pbct2d_cutting_voxel_project";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -1043,8 +959,7 @@ void Kniha::CLINCLUDEpbct2d_cvp()
             std::string str = "FLOAT_pbct2d_cutting_voxel_kaczmarz_product";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -1052,8 +967,7 @@ void Kniha::CLINCLUDEpbct2d_cvp()
             std::string str = "FLOAT_pbct2d_cutting_voxel_backproject";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -1061,8 +975,7 @@ void Kniha::CLINCLUDEpbct2d_cvp()
             std::string str = "FLOAT_pbct2d_cutting_voxel_backproject_kaczmarz";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
         {
@@ -1070,8 +983,7 @@ void Kniha::CLINCLUDEpbct2d_cvp()
             std::string str = "FLOAT_pbct2d_cutting_voxel_jacobi_vector";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -1086,8 +998,7 @@ void Kniha::CLINCLUDEpbct2d_cvp_barrier()
             std::string str = "FLOAT_pbct2d_cutting_voxel_project_barrier";
             if(ptr == nullptr)
             {
-                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(
-                    cl::Kernel(program, str.c_str()));
+                ptr = std::make_shared<std::remove_reference<decltype(*ptr)>::type>(cl::Kernel(program, str.c_str()));
             };
         }
     });
@@ -1441,10 +1352,9 @@ int Kniha::handleKernelExecution(cl::Event exe, bool blocking, std::string& erro
             exe.getInfo(CL_EVENT_COMMAND_TYPE, &command_type_int);
             std::string command_type_string = infoString(command_type_int);
             std::string status = infoString(inf);
-            errout = io::xprintf(
-                "Blocking CL_EVENT_COMMAND_TYPE=%s, COMMAND_EXECUTION_STATUS=%s that is "
-                "different from CL_COMPLETE!",
-                command_type_string.c_str(), status.c_str());
+            errout = io::xprintf("Blocking CL_EVENT_COMMAND_TYPE=%s, COMMAND_EXECUTION_STATUS=%s that is "
+                                 "different from CL_COMPLETE!",
+                                 command_type_string.c_str(), status.c_str());
             return 1;
         }
     } else
@@ -1465,10 +1375,9 @@ int Kniha::handleKernelExecution(cl::Event exe, bool blocking, std::string& erro
             std::string status = infoString(inf);
             if(ing == CL_COMPLETE)
             {
-                errout
-                    = io::xprintf("Unblocking CL_EVENT_COMMAND_TYPE=%s, "
-                                  "COMMAND_EXECUTION_STATUS=%s that is different from CL_COMPLETE!",
-                                  command_type_string.c_str(), status.c_str());
+                errout = io::xprintf("Unblocking CL_EVENT_COMMAND_TYPE=%s, "
+                                     "COMMAND_EXECUTION_STATUS=%s that is different from CL_COMPLETE!",
+                                     command_type_string.c_str(), status.c_str());
             } else
             {
 
@@ -1490,8 +1399,7 @@ cl::NDRange Kniha::assignLocalRange(cl::NDRange localRange, cl::NDRange globalRa
     {
         if(dim != localRange.dimensions())
         {
-            err = io::xprintf("Dimension mismatch between globalRange=%d and localRange=%d", dim,
-                              localRange.dimensions());
+            err = io::xprintf("Dimension mismatch between globalRange=%d and localRange=%d", dim, localRange.dimensions());
             KCTERR(err);
         } else
         {
@@ -1499,18 +1407,16 @@ cl::NDRange Kniha::assignLocalRange(cl::NDRange localRange, cl::NDRange globalRa
             {
                 if(globalRange[i] < localRange[i])
                 {
-                    err = io::xprintf("globalRange[%d] < *localRange[i]  %d<%d.", i, globalRange[i],
-                                      localRange[i]);
+                    err = io::xprintf("globalRange[%d] < *localRange[i]  %d<%d.", i, globalRange[i], localRange[i]);
                     KCTERR(err);
                 }
                 if(globalRange[i] % localRange[i] != 0)
                 {
-                    err = io::xprintf(
-                        "Global work size need to be multiple of work group size, see "
-                        "https://stackoverflow.com/questions/3147940/"
-                        "does-global-work-size-need-to-be-multiple-of-work-group-size-in-"
-                        "opencl, but globalRange[%d]=%d, localRange[i]=%d.",
-                        i, globalRange[i], localRange[i]);
+                    err = io::xprintf("Global work size need to be multiple of work group size, see "
+                                      "https://stackoverflow.com/questions/3147940/"
+                                      "does-global-work-size-need-to-be-multiple-of-work-group-size-in-"
+                                      "opencl, but globalRange[%d]=%d, localRange[i]=%d.",
+                                      i, globalRange[i], localRange[i]);
                     KCTERR(err);
                 }
             }
@@ -1540,9 +1446,8 @@ int Kniha::algFLOATcutting_voxel_minmaxbackproject(cl::Buffer& volume,
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
     cl_int2 dummy;
-    auto exe = (*FLOATcutting_voxel_minmaxbackproject)(
-        *eargs, volume, projection, projectionOffset, CM, sourcePosition, normalToDetector, vdims,
-        voxelSizes, volumeCenter, pdims, globalScalingMultiplier, dummy);
+    auto exe = (*FLOATcutting_voxel_minmaxbackproject)(*eargs, volume, projection, projectionOffset, CM, sourcePosition, normalToDetector, vdims,
+                                                       voxelSizes, volumeCenter, pdims, globalScalingMultiplier, dummy);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -1572,9 +1477,8 @@ int Kniha::algFLOATcutting_voxel_project_barrier(cl::Buffer& volume,
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
     cl::LocalSpaceArg localProjection = cl::Local(LOCALARRAYSIZE * sizeof(float));
 
-    auto exe = (*FLOATcutting_voxel_project_barrier)(
-        *eargs, volume, projection, localProjection, projectionOffset, CM, sourcePosition,
-        normalToDetector, vdims, voxelSizes, volumeCenter, pdims, globalScalingMultiplier);
+    auto exe = (*FLOATcutting_voxel_project_barrier)(*eargs, volume, projection, localProjection, projectionOffset, CM, sourcePosition,
+                                                     normalToDetector, vdims, voxelSizes, volumeCenter, pdims, globalScalingMultiplier);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -1583,12 +1487,8 @@ int Kniha::algFLOATcutting_voxel_project_barrier(cl::Buffer& volume,
 }
 // utils.cl
 
-int Kniha::algFLOATvector_NormSquarePartial(cl::Buffer& V,
-                                            cl::Buffer& PARTIAL_OUT,
-                                            unsigned int partialFrameSize,
-                                            uint32_t partialFrameCount,
-                                            bool blocking,
-                                            uint32_t QID)
+int Kniha::algFLOATvector_NormSquarePartial(
+    cl::Buffer& V, cl::Buffer& PARTIAL_OUT, unsigned int partialFrameSize, uint32_t partialFrameCount, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(partialFrameCount));
     auto exe = (*FLOATvector_NormSquarePartial)(eargs, V, PARTIAL_OUT, partialFrameSize);
@@ -1599,12 +1499,8 @@ int Kniha::algFLOATvector_NormSquarePartial(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algFLOATvector_SumPartial(cl::Buffer& V,
-                                     cl::Buffer& PARTIAL_OUT,
-                                     unsigned int partialFrameSize,
-                                     uint32_t partialFrameCount,
-                                     bool blocking,
-                                     uint32_t QID)
+int Kniha::algFLOATvector_SumPartial(
+    cl::Buffer& V, cl::Buffer& PARTIAL_OUT, unsigned int partialFrameSize, uint32_t partialFrameCount, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(partialFrameCount));
     auto exe = (*FLOATvector_SumPartial)(eargs, V, PARTIAL_OUT, partialFrameSize);
@@ -1615,12 +1511,8 @@ int Kniha::algFLOATvector_SumPartial(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algFLOATvector_MaxPartial(cl::Buffer& V,
-                                     cl::Buffer& PARTIAL_OUT,
-                                     unsigned int partialFrameSize,
-                                     uint32_t partialFrameCount,
-                                     bool blocking,
-                                     uint32_t QID)
+int Kniha::algFLOATvector_MaxPartial(
+    cl::Buffer& V, cl::Buffer& PARTIAL_OUT, unsigned int partialFrameSize, uint32_t partialFrameCount, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(partialFrameCount));
     auto exe = (*FLOATvector_MaxPartial)(eargs, V, PARTIAL_OUT, partialFrameSize);
@@ -1631,12 +1523,8 @@ int Kniha::algFLOATvector_MaxPartial(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algvector_NormSquarePartial(cl::Buffer& V,
-                                       cl::Buffer& VSQUARE_OUT,
-                                       unsigned int partialFrameSize,
-                                       uint32_t partialFrameCount,
-                                       bool blocking,
-                                       uint32_t QID)
+int Kniha::algvector_NormSquarePartial(
+    cl::Buffer& V, cl::Buffer& VSQUARE_OUT, unsigned int partialFrameSize, uint32_t partialFrameCount, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(partialFrameCount));
     auto exe = (*vector_NormSquarePartial)(eargs, V, VSQUARE_OUT, partialFrameSize);
@@ -1647,12 +1535,8 @@ int Kniha::algvector_NormSquarePartial(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algvector_SumPartial(cl::Buffer& V,
-                                cl::Buffer& SUM_OUT,
-                                unsigned int partialFrameSize,
-                                uint32_t partialFrameCount,
-                                bool blocking,
-                                uint32_t QID)
+int Kniha::algvector_SumPartial(
+    cl::Buffer& V, cl::Buffer& SUM_OUT, unsigned int partialFrameSize, uint32_t partialFrameCount, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(partialFrameCount));
     auto exe = (*vector_SumPartial)(eargs, V, SUM_OUT, partialFrameSize);
@@ -1663,13 +1547,8 @@ int Kniha::algvector_SumPartial(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algvector_NormSquarePartial_barrier(cl::Buffer& V,
-                                               cl::Buffer& V_red,
-                                               unsigned long& VDIM,
-                                               unsigned long& VDIM_ALIGNED,
-                                               uint32_t workGroupSize,
-                                               bool blocking,
-                                               uint32_t QID)
+int Kniha::algvector_NormSquarePartial_barrier(
+    cl::Buffer& V, cl::Buffer& V_red, unsigned long& VDIM, unsigned long& VDIM_ALIGNED, uint32_t workGroupSize, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs_red1(*Q[QID], cl::NDRange(VDIM_ALIGNED), cl::NDRange(workGroupSize));
     cl::LocalSpaceArg localsize = cl::Local(workGroupSize * sizeof(double));
@@ -1681,13 +1560,8 @@ int Kniha::algvector_NormSquarePartial_barrier(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algvector_SumPartial_barrier(cl::Buffer& V,
-                                        cl::Buffer& V_red,
-                                        unsigned long& VDIM,
-                                        unsigned long& VDIM_ALIGNED,
-                                        uint32_t workGroupSize,
-                                        bool blocking,
-                                        uint32_t QID)
+int Kniha::algvector_SumPartial_barrier(
+    cl::Buffer& V, cl::Buffer& V_red, unsigned long& VDIM, unsigned long& VDIM_ALIGNED, uint32_t workGroupSize, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs_red1(*Q[QID], cl::NDRange(VDIM_ALIGNED), cl::NDRange(workGroupSize));
     cl::LocalSpaceArg localsize = cl::Local(workGroupSize * sizeof(double));
@@ -1699,8 +1573,7 @@ int Kniha::algvector_SumPartial_barrier(cl::Buffer& V,
     return 0;
 }
 
-int Kniha::algFLOATvector_copy(
-    cl::Buffer& A, cl::Buffer& B, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_copy(cl::Buffer& A, cl::Buffer& B, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_copy)(eargs, A, B);
@@ -1711,8 +1584,7 @@ int Kniha::algFLOATvector_copy(
     return 0;
 }
 
-int Kniha::algFLOATvector_copy_offset(
-    cl::Buffer& A, cl::Buffer& B, unsigned long offset, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_copy_offset(cl::Buffer& A, cl::Buffer& B, unsigned long offset, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_copy_offset)(eargs, A, B, offset);
@@ -1723,13 +1595,7 @@ int Kniha::algFLOATvector_copy_offset(
     return 0;
 }
 
-int Kniha::algFLOATvector_copy_offsets(cl::Buffer& A,
-                                       unsigned long oA,
-                                       cl::Buffer& B,
-                                       unsigned long oB,
-                                       uint64_t size,
-                                       bool blocking,
-                                       uint32_t QID)
+int Kniha::algFLOATvector_copy_offsets(cl::Buffer& A, unsigned long oA, cl::Buffer& B, unsigned long oB, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_copy_offsets)(eargs, A, oA, B, oB);
@@ -1739,8 +1605,7 @@ int Kniha::algFLOATvector_copy_offsets(cl::Buffer& A,
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_cB(
-    cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_A_equals_cB(cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_cB)(eargs, A, B, c);
@@ -1750,8 +1615,7 @@ int Kniha::algFLOATvector_A_equals_cB(
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_A_plus_cB(
-    cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_A_equals_A_plus_cB(cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_A_plus_cB)(eargs, A, B, c);
@@ -1761,8 +1625,7 @@ int Kniha::algFLOATvector_A_equals_A_plus_cB(
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_Ac_plus_B(
-    cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_A_equals_Ac_plus_B(cl::Buffer& A, cl::Buffer& B, float c, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_Ac_plus_B)(eargs, A, B, c);
@@ -1772,8 +1635,7 @@ int Kniha::algFLOATvector_A_equals_Ac_plus_B(
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_Ac_plus_Bd(
-    cl::Buffer& A, cl::Buffer& B, float c, float d, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_A_equals_Ac_plus_Bd(cl::Buffer& A, cl::Buffer& B, float c, float d, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_Ac_plus_Bd)(eargs, A, B, c, d);
@@ -1784,14 +1646,8 @@ int Kniha::algFLOATvector_A_equals_Ac_plus_Bd(
     return 0;
 }
 
-int Kniha::algFLOATvector_C_equals_Ad_plus_Be(cl::Buffer& A,
-                                              cl::Buffer& B,
-                                              cl::Buffer& C,
-                                              float d,
-                                              float e,
-                                              uint64_t size,
-                                              bool blocking,
-                                              uint32_t QID)
+int Kniha::algFLOATvector_C_equals_Ad_plus_Be(
+    cl::Buffer& A, cl::Buffer& B, cl::Buffer& C, float d, float e, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_C_equals_Ad_plus_Be)(eargs, A, B, C, d, e);
@@ -1802,13 +1658,8 @@ int Kniha::algFLOATvector_C_equals_Ad_plus_Be(cl::Buffer& A,
     return 0;
 }
 
-int Kniha::algFLOATvector_A_equals_A_plus_cB_offset(cl::Buffer& A,
-                                                    cl::Buffer& B,
-                                                    float c,
-                                                    unsigned long offset,
-                                                    uint64_t size,
-                                                    bool blocking,
-                                                    uint32_t QID)
+int Kniha::algFLOATvector_A_equals_A_plus_cB_offset(
+    cl::Buffer& A, cl::Buffer& B, float c, unsigned long offset, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_A_plus_cB_offset)(eargs, A, B, c, offset);
@@ -1851,10 +1702,7 @@ int Kniha::algFLOATvector_zero(cl::Buffer& A, uint64_t size, bool blocking, uint
     }
     return 0;
 }
-int Kniha::algFLOATvector_zero_infinite_values(cl::Buffer& A,
-                                               uint64_t size,
-                                               bool blocking,
-                                               uint32_t QID)
+int Kniha::algFLOATvector_zero_infinite_values(cl::Buffer& A, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_zero_infinite_values)(eargs, A);
@@ -1874,14 +1722,8 @@ int Kniha::algFLOATvector_scale(cl::Buffer& A, float c, uint64_t size, bool bloc
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_A_plus_cB_offsets(cl::Buffer& A,
-                                                     unsigned long oA,
-                                                     cl::Buffer& B,
-                                                     unsigned long oB,
-                                                     float c,
-                                                     uint64_t size,
-                                                     bool blocking,
-                                                     uint32_t QID)
+int Kniha::algFLOATvector_A_equals_A_plus_cB_offsets(
+    cl::Buffer& A, unsigned long oA, cl::Buffer& B, unsigned long oB, float c, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_A_plus_cB_offsets)(eargs, A, oA, B, oB, c);
@@ -1891,13 +1733,8 @@ int Kniha::algFLOATvector_A_equals_A_plus_cB_offsets(cl::Buffer& A,
     }
     return 0;
 }
-int Kniha::algFLOATvector_B_equals_A_plus_B_offsets(cl::Buffer& A,
-                                                    unsigned long oA,
-                                                    cl::Buffer& B,
-                                                    unsigned long oB,
-                                                    uint64_t size,
-                                                    bool blocking,
-                                                    uint32_t QID)
+int Kniha::algFLOATvector_B_equals_A_plus_B_offsets(
+    cl::Buffer& A, unsigned long oA, cl::Buffer& B, unsigned long oB, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_B_equals_A_plus_B_offsets)(eargs, A, oA, B, oB);
@@ -1917,10 +1754,7 @@ int Kniha::algFLOATvector_invert(cl::Buffer& A, uint64_t size, bool blocking, ui
     }
     return 0;
 }
-int Kniha::algFLOATvector_invert_except_zero(cl::Buffer& A,
-                                             uint64_t size,
-                                             bool blocking,
-                                             uint32_t QID)
+int Kniha::algFLOATvector_invert_except_zero(cl::Buffer& A, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_invert_except_zero)(eargs, A);
@@ -1930,8 +1764,7 @@ int Kniha::algFLOATvector_invert_except_zero(cl::Buffer& A,
     }
     return 0;
 }
-int Kniha::algFLOATvector_substitute_greater_than(
-    cl::Buffer& A, float maxValue, float substitution, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_substitute_greater_than(cl::Buffer& A, float maxValue, float substitution, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_substitute_greater_than)(eargs, A, maxValue, substitution);
@@ -1941,8 +1774,7 @@ int Kniha::algFLOATvector_substitute_greater_than(
     }
     return 0;
 }
-int Kniha::algFLOATvector_substitute_lower_than(
-    cl::Buffer& A, float minValue, float substitution, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_substitute_lower_than(cl::Buffer& A, float minValue, float substitution, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_substitute_lower_than)(eargs, A, minValue, substitution);
@@ -1952,8 +1784,7 @@ int Kniha::algFLOATvector_substitute_lower_than(
     }
     return 0;
 }
-int Kniha::algFLOATvector_A_equals_A_times_B(
-    cl::Buffer& A, cl::Buffer& B, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_A_equals_A_times_B(cl::Buffer& A, cl::Buffer& B, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_A_equals_A_times_B)(eargs, A, B);
@@ -1963,8 +1794,7 @@ int Kniha::algFLOATvector_A_equals_A_times_B(
     }
     return 0;
 }
-int Kniha::algFLOATvector_C_equals_A_times_B(
-    cl::Buffer& A, cl::Buffer& B, cl::Buffer& C, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_C_equals_A_times_B(cl::Buffer& A, cl::Buffer& B, cl::Buffer& C, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_C_equals_A_times_B)(eargs, A, B, C);
@@ -2008,8 +1838,7 @@ int Kniha::algFLOATvector_2Dconvolution3x3ReflectionBoundary(cl::Buffer& A,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_2Dconvolution3x3ReflectionBoundary)(*eargs, A, B, vdims, convolutionKernel);
+    auto exe = (*FLOATvector_2Dconvolution3x3ReflectionBoundary)(*eargs, A, B, vdims, convolutionKernel);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2017,23 +1846,21 @@ int Kniha::algFLOATvector_2Dconvolution3x3ReflectionBoundary(cl::Buffer& A,
     return 0;
 }
 
-int Kniha::algFLOATvector_3DconvolutionGradientSobelFeldmanReflectionBoundary(
-    cl::Buffer& F,
-    cl::Buffer& GX,
-    cl::Buffer& GY,
-    cl::Buffer& GZ,
-    cl_int3& vdims,
-    cl_float3& voxelSizes,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange,
-    bool blocking,
-    uint32_t QID)
+int Kniha::algFLOATvector_3DconvolutionGradientSobelFeldmanReflectionBoundary(cl::Buffer& F,
+                                                                              cl::Buffer& GX,
+                                                                              cl::Buffer& GY,
+                                                                              cl::Buffer& GZ,
+                                                                              cl_int3& vdims,
+                                                                              cl_float3& voxelSizes,
+                                                                              cl::NDRange globalRange,
+                                                                              cl::NDRange _localRange,
+                                                                              bool blocking,
+                                                                              uint32_t QID)
 {
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_3DconvolutionGradientSobelFeldmanReflectionBoundary)(
-        *eargs, F, GX, GY, GZ, vdims, voxelSizes);
+    auto exe = (*FLOATvector_3DconvolutionGradientSobelFeldmanReflectionBoundary)(*eargs, F, GX, GY, GZ, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2056,8 +1883,7 @@ int Kniha::algFLOATvector_3DconvolutionGradientSobelFeldmanZeroBoundary(cl::Buff
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOATvector_3DconvolutionGradientSobelFeldmanZeroBoundary)(*eargs, F, GX, GY, GZ,
-                                                                            vdims, voxelSizes);
+    auto exe = (*FLOATvector_3DconvolutionGradientSobelFeldmanZeroBoundary)(*eargs, F, GX, GY, GZ, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2081,8 +1907,7 @@ int Kniha::algFLOATvector_3DconvolutionGradientFarid5x5x5(cl::Buffer& F,
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOATvector_3DconvolutionGradientFarid5x5x5)(*eargs, F, GX, GY, GZ, vdims,
-                                                              voxelSizes, reflectionBoundary);
+    auto exe = (*FLOATvector_3DconvolutionGradientFarid5x5x5)(*eargs, F, GX, GY, GZ, vdims, voxelSizes, reflectionBoundary);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2105,8 +1930,7 @@ int Kniha::algFLOATvector_2DconvolutionGradientFarid5x5(cl::Buffer& F,
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOATvector_2DconvolutionGradientFarid5x5)(*eargs, F, GX, GY, vdims, voxelSizes,
-                                                            reflectionBoundary);
+    auto exe = (*FLOATvector_2DconvolutionGradientFarid5x5)(*eargs, F, GX, GY, vdims, voxelSizes, reflectionBoundary);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2282,8 +2106,7 @@ int Kniha::algFLOAT_pbct_cutting_voxel_project(cl::Buffer& volume,
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOAT_pbct_cutting_voxel_project)(*eargs, volume, projection, projectionOffset, CM,
-                                                   vdims, voxelSizes, volumeCenter, pdims,
+    auto exe = (*FLOAT_pbct_cutting_voxel_project)(*eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter, pdims,
                                                    globalScalingMultiplier);
     if(handleKernelExecution(exe, blocking, err))
     {
@@ -2310,8 +2133,7 @@ int Kniha::algFLOAT_pbct_cutting_voxel_backproject(cl::Buffer& volume,
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOAT_pbct_cutting_voxel_backproject)(*eargs, volume, projection, projectionOffset,
-                                                       CM, vdims, voxelSizes, volumeCenter, pdims,
+    auto exe = (*FLOAT_pbct_cutting_voxel_backproject)(*eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter, pdims,
                                                        globalScalingMultiplier);
     if(handleKernelExecution(exe, blocking, err))
     {
@@ -2356,8 +2178,7 @@ int Kniha::algFLOAT_pbct_cutting_voxel_project_barrier(cl::Buffer& volume,
     kernel.setArg(9, globalScalingMultiplier);
     cl::NDRange nulloffset = cl::NullRange;
     cl::Event exe;
-    cl_int cl_info_id
-        = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
+    cl_int cl_info_id = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
     if(cl_info_id != CL_SUCCESS)
     {
         std::string command_type_string = infoString(cl_info_id);
@@ -2415,8 +2236,7 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_project(cl::Buffer& volume,
     kernel.setArg(10, k_count);
     cl::NDRange nulloffset = cl::NullRange;
     cl::Event exe;
-    cl_int cl_info_id
-        = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
+    cl_int cl_info_id = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
     if(cl_info_id != CL_SUCCESS)
     {
         std::string command_type_string = infoString(cl_info_id);
@@ -2434,21 +2254,20 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_project(cl::Buffer& volume,
     return 0;
 }
 
-int Kniha::algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(
-    cl::Buffer& projection,
-    unsigned long projectionOffset,
-    cl_double3& CM,
-    cl_int3& vdims,
-    cl_double3& voxelSizes,
-    cl_double2& volumeCenter,
-    cl_int2& pdims,
-    float& globalScalingMultiplier,
-    int& k_from,
-    int& k_count,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange, // default cl::NullRange
-    bool blocking,
-    uint32_t QID)
+int Kniha::algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(cl::Buffer& projection,
+                                                          unsigned long projectionOffset,
+                                                          cl_double3& CM,
+                                                          cl_int3& vdims,
+                                                          cl_double3& voxelSizes,
+                                                          cl_double2& volumeCenter,
+                                                          cl_int2& pdims,
+                                                          float& globalScalingMultiplier,
+                                                          int& k_from,
+                                                          int& k_count,
+                                                          cl::NDRange globalRange,
+                                                          cl::NDRange _localRange, // default cl::NullRange
+                                                          bool blocking,
+                                                          uint32_t QID)
 {
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
@@ -2473,8 +2292,7 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(
     kernel.setArg(9, k_count);
     cl::NDRange nulloffset = cl::NullRange;
     cl::Event exe;
-    cl_int cl_info_id
-        = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
+    cl_int cl_info_id = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
     if(cl_info_id != CL_SUCCESS)
     {
         std::string command_type_string = infoString(cl_info_id);
@@ -2492,30 +2310,28 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(
     return 0;
 }
 
-int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject(
-    cl::Buffer& volume,
-    cl::Buffer& projection,
-    unsigned long projectionOffset,
-    cl_double3& CM,
-    cl_int3& vdims,
-    cl_double3& voxelSizes,
-    cl_double2& volumeCenter,
-    cl_int2& pdims,
-    float& globalScalingMultiplier,
-    int& k_from,
-    int& k_count,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange, // default cl::NullRange
-    bool blocking,
-    uint32_t QID)
+int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject(cl::Buffer& volume,
+                                                     cl::Buffer& projection,
+                                                     unsigned long projectionOffset,
+                                                     cl_double3& CM,
+                                                     cl_int3& vdims,
+                                                     cl_double3& voxelSizes,
+                                                     cl_double2& volumeCenter,
+                                                     cl_int2& pdims,
+                                                     float& globalScalingMultiplier,
+                                                     int& k_from,
+                                                     int& k_count,
+                                                     cl::NDRange globalRange,
+                                                     cl::NDRange _localRange, // default cl::NullRange
+                                                     bool blocking,
+                                                     uint32_t QID)
 {
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOAT_pbct2d_cutting_voxel_backproject)(
-        *eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter, pdims,
-        globalScalingMultiplier, k_from, k_count);
+    auto exe = (*FLOAT_pbct2d_cutting_voxel_backproject)(*eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter, pdims,
+                                                         globalScalingMultiplier, k_from, k_count);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2523,30 +2339,28 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject(
     return 0;
 }
 
-int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject_kaczmarz(
-    cl::Buffer& volume,
-    cl::Buffer& projection,
-    unsigned long projectionOffset,
-    cl_double3& CM,
-    cl_int3& vdims,
-    cl_double3& voxelSizes,
-    cl_double2& volumeCenter,
-    cl_int2& pdims,
-    float& globalScalingMultiplier,
-    int& k_from,
-    int& k_count,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange, // default cl::NullRange
-    bool blocking,
-    uint32_t QID)
+int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject_kaczmarz(cl::Buffer& volume,
+                                                              cl::Buffer& projection,
+                                                              unsigned long projectionOffset,
+                                                              cl_double3& CM,
+                                                              cl_int3& vdims,
+                                                              cl_double3& voxelSizes,
+                                                              cl_double2& volumeCenter,
+                                                              cl_int2& pdims,
+                                                              float& globalScalingMultiplier,
+                                                              int& k_from,
+                                                              int& k_count,
+                                                              cl::NDRange globalRange,
+                                                              cl::NDRange _localRange, // default cl::NullRange
+                                                              bool blocking,
+                                                              uint32_t QID)
 {
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOAT_pbct2d_cutting_voxel_backproject_kaczmarz)(
-        *eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter, pdims,
-        globalScalingMultiplier, k_from, k_count);
+    auto exe = (*FLOAT_pbct2d_cutting_voxel_backproject_kaczmarz)(*eargs, volume, projection, projectionOffset, CM, vdims, voxelSizes, volumeCenter,
+                                                                  pdims, globalScalingMultiplier, k_from, k_count);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2554,28 +2368,26 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_backproject_kaczmarz(
     return 0;
 }
 
-int Kniha::algFLOAT_pbct2d_cutting_voxel_jacobi_vector(
-    cl::Buffer& volume,
-    cl_double3& CM,
-    cl_int3& vdims,
-    cl_double3& voxelSizes,
-    cl_double2& volumeCenter,
-    cl_int2& pdims,
-    float& globalScalingMultiplier,
-    int& k_from,
-    int& k_count,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange, // default cl::NullRange
-    bool blocking,
-    uint32_t QID)
+int Kniha::algFLOAT_pbct2d_cutting_voxel_jacobi_vector(cl::Buffer& volume,
+                                                       cl_double3& CM,
+                                                       cl_int3& vdims,
+                                                       cl_double3& voxelSizes,
+                                                       cl_double2& volumeCenter,
+                                                       cl_int2& pdims,
+                                                       float& globalScalingMultiplier,
+                                                       int& k_from,
+                                                       int& k_count,
+                                                       cl::NDRange globalRange,
+                                                       cl::NDRange _localRange, // default cl::NullRange
+                                                       bool blocking,
+                                                       uint32_t QID)
 {
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
 
-    auto exe = (*FLOAT_pbct2d_cutting_voxel_jacobi_vector)(
-        *eargs, volume, CM, vdims, voxelSizes, volumeCenter, pdims, globalScalingMultiplier, k_from,
-        k_count);
+    auto exe = (*FLOAT_pbct2d_cutting_voxel_jacobi_vector)(*eargs, volume, CM, vdims, voxelSizes, volumeCenter, pdims, globalScalingMultiplier,
+                                                           k_from, k_count);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2584,23 +2396,22 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_jacobi_vector(
 }
 
 // pbct2d_cvp_barrier.cl
-int Kniha::algFLOAT_pbct2d_cutting_voxel_project_barrier(
-    cl::Buffer& volume,
-    cl::Buffer& projection,
-    unsigned long& projectionOffset,
-    cl_double3& CM,
-    cl_int3& vdims,
-    cl_double3& voxelSizes,
-    cl_double2& volumeCenter,
-    cl_int2& pdims,
-    float globalScalingMultiplier,
-    int& k_from,
-    int& k_count,
-    unsigned int LOCALARRAYSIZE,
-    cl::NDRange globalRange,
-    cl::NDRange _localRange, // default cl::NullRange
-    bool blocking, // default false
-    uint32_t QID) // default 0
+int Kniha::algFLOAT_pbct2d_cutting_voxel_project_barrier(cl::Buffer& volume,
+                                                         cl::Buffer& projection,
+                                                         unsigned long& projectionOffset,
+                                                         cl_double3& CM,
+                                                         cl_int3& vdims,
+                                                         cl_double3& voxelSizes,
+                                                         cl_double2& volumeCenter,
+                                                         cl_int2& pdims,
+                                                         float globalScalingMultiplier,
+                                                         int& k_from,
+                                                         int& k_count,
+                                                         unsigned int LOCALARRAYSIZE,
+                                                         cl::NDRange globalRange,
+                                                         cl::NDRange _localRange, // default cl::NullRange
+                                                         bool blocking, // default false
+                                                         uint32_t QID) // default 0
 {
     // https://stackoverflow.com/questions/14088030/opencl-returns-error-58-while-executing-larga-amount-of-data
     std::shared_ptr<cl::EnqueueArgs> eargs;
@@ -2621,8 +2432,7 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_project_barrier(
     kernel.setArg(11, k_count);
     cl::NDRange nulloffset = cl::NullRange;
     cl::Event exe;
-    cl_int cl_info_id
-        = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
+    cl_int cl_info_id = Q[QID]->enqueueNDRangeKernel(kernel, nulloffset, globalRange, localRange, nullptr, &exe);
     if(cl_info_id != CL_SUCCESS)
     {
         std::string command_type_string = infoString(cl_info_id);
@@ -2640,8 +2450,7 @@ int Kniha::algFLOAT_pbct2d_cutting_voxel_project_barrier(
 }
 
 // proximal.cl
-int Kniha::algFLOATvector_infProjectionToLambda2DBall(
-    cl::Buffer& G1, cl::Buffer& G2, float lambda, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_infProjectionToLambda2DBall(cl::Buffer& G1, cl::Buffer& G2, float lambda, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_infProjectionToLambda2DBall)(eargs, G1, G2, lambda);
@@ -2652,8 +2461,7 @@ int Kniha::algFLOATvector_infProjectionToLambda2DBall(
     return 0;
 }
 
-int Kniha::algFLOATvector_distL1ProxSoftThreasholding(
-    cl::Buffer& U0, cl::Buffer& XPROX, float omega, uint64_t size, bool blocking, uint32_t QID)
+int Kniha::algFLOATvector_distL1ProxSoftThreasholding(cl::Buffer& U0, cl::Buffer& XPROX, float omega, uint64_t size, bool blocking, uint32_t QID)
 {
     cl::EnqueueArgs eargs(*Q[QID], cl::NDRange(size));
     auto exe = (*FLOATvector_distL1ProxSoftThreasholding)(eargs, U0, XPROX, omega);
@@ -2679,8 +2487,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_2point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_2point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_2point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2703,8 +2510,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_2point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_2point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_2point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2725,8 +2531,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_3point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_3point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_3point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2747,8 +2552,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_3point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_3point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_3point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2769,8 +2573,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_4point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_4point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_4point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2791,8 +2594,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_4point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_4point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_4point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2813,8 +2615,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_5point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_5point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_5point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2835,8 +2636,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_5point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_5point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_5point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2857,8 +2657,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_6point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_6point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_6point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2879,8 +2678,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_6point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_6point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_6point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2901,8 +2699,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_7point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_forwardDifference_7point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_7point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2923,8 +2720,7 @@ int Kniha::algFLOATvector_Gradient2D_forwardDifference_7point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_forwardDifference_7point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_forwardDifference_7point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2945,8 +2741,7 @@ int Kniha::algFLOATvector_Gradient2D_centralDifference_3point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_centralDifference_3point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_centralDifference_3point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2969,8 +2764,7 @@ int Kniha::algFLOATvector_Gradient2D_centralDifference_3point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_centralDifference_3point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_centralDifference_3point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -2991,8 +2785,7 @@ int Kniha::algFLOATvector_Gradient2D_centralDifference_5point(cl::Buffer& F,
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe
-        = (*FLOATvector_Gradient2D_centralDifference_5point)(*eargs, F, GX, GY, vdims, voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_centralDifference_5point)(*eargs, F, GX, GY, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
@@ -3015,8 +2808,7 @@ int Kniha::algFLOATvector_Gradient2D_centralDifference_5point_adjoint(cl::Buffer
     std::shared_ptr<cl::EnqueueArgs> eargs;
     cl::NDRange localRange = assignLocalRange(_localRange, globalRange);
     eargs = std::make_shared<cl::EnqueueArgs>(*Q[QID], globalRange, localRange);
-    auto exe = (*FLOATvector_Gradient2D_centralDifference_5point_adjoint)(*eargs, GX, GY, D, vdims,
-                                                                          voxelSizes);
+    auto exe = (*FLOATvector_Gradient2D_centralDifference_5point_adjoint)(*eargs, GX, GY, D, vdims, voxelSizes);
     if(handleKernelExecution(exe, blocking, err))
     {
         KCTERR(err);
