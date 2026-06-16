@@ -11,18 +11,14 @@ int BasePBCT2DOperator::initializeOpenCL(uint32_t platformID,
                                          cl::NDRange projectorLocalNDRange,
                                          cl::NDRange backprojectorLocalNDRange)
 {
-    int val
-        = Kniha::initializeOpenCL(platformID, deviceIds, deviceIdsLength, xpath, debug, relaxed);
+    int val = Kniha::initializeOpenCL(platformID, deviceIds, deviceIdsLength, xpath, debug, relaxed);
     if(val == 0)
     {
         PBCT2DLocalNDRangeFactory localRangeFactory(vdimx, vdimy, maxWorkGroupSize);
         bool verbose = true;
-        this->projectorLocalNDRange
-            = localRangeFactory.getProjectorLocalNDRange(projectorLocalNDRange, verbose);
-        this->projectorLocalNDRangeBarrier
-            = localRangeFactory.getProjectorBarrierLocalNDRange(projectorLocalNDRange, verbose);
-        this->backprojectorLocalNDRange
-            = localRangeFactory.getBackprojectorLocalNDRange(backprojectorLocalNDRange, verbose);
+        this->projectorLocalNDRange = localRangeFactory.getProjectorLocalNDRange(projectorLocalNDRange, verbose);
+        this->projectorLocalNDRangeBarrier = localRangeFactory.getProjectorBarrierLocalNDRange(projectorLocalNDRange, verbose);
+        this->backprojectorLocalNDRange = localRangeFactory.getBackprojectorLocalNDRange(backprojectorLocalNDRange, verbose);
         return 0;
     } else
     {
@@ -104,8 +100,7 @@ void BasePBCT2DOperator::initializeVolumeConvolution()
         CLINCLUDEconvolution();
     } else
     {
-        std::string err
-            = "Could not initialize volume convolution when OpenCL was already initialized.";
+        std::string err = "Could not initialize volume convolution when OpenCL was already initialized.";
         KCTERR(err);
     }
 }
@@ -117,8 +112,7 @@ void BasePBCT2DOperator::initializeProximal()
         CLINCLUDEproximal();
     } else
     {
-        std::string err
-            = "Could not initialize volume convolution when OpenCL was already initialized.";
+        std::string err = "Could not initialize volume convolution when OpenCL was already initialized.";
         KCTERR(err);
     }
 }
@@ -131,8 +125,7 @@ void BasePBCT2DOperator::initializeGradient()
         gradientInitialized = true;
     } else
     {
-        std::string err
-            = "Could not initialize volume convolution when OpenCL was already initialized.";
+        std::string err = "Could not initialize volume convolution when OpenCL was already initialized.";
         KCTERR(err);
     }
 }
@@ -150,45 +143,40 @@ void BasePBCT2DOperator::useJacobiVectorCLCode()
     }
 }
 
-int BasePBCT2DOperator::problemSetup(
-    std::vector<std::shared_ptr<geometry::Geometry3DParallelI>> geometries,
-    double geometryAtY,
-    double voxelSpacingX,
-    double voxelSpacingY,
-    double voxelSpacingZ,
-    double volumeCenterX,
-    double volumeCenterY,
-    double volumeCenterZ)
+int BasePBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
+                                     double Z_LEVEL2D,
+                                     double voxelSpacingX,
+                                     double voxelSpacingY,
+                                     double voxelSpacingZ,
+                                     double volumeCenterX,
+                                     double volumeCenterY,
+                                     double volumeCenterZ)
 {
     if(geometries.size() != pdimz)
     {
-        std::string ERR
-            = io::xprintf("The pdimz=%d but the size of camera geometries vector is %d!", pdimz,
-                          geometries.size());
+        std::string ERR = io::xprintf("The pdimz=%d but the size of camera geometries vector is %d!", pdimz, geometries.size());
         KCTERR(ERR);
     }
     this->geometries = geometries;
-    this->geometryAtY = geometryAtY;
+    this->Z_LEVEL2D = Z_LEVEL2D;
     this->voxelSpacingX = voxelSpacingX;
     this->voxelSpacingY = voxelSpacingY;
     this->voxelSpacingZ = voxelSpacingZ;
     PM3Vector.clear();
     scalingFactorVector.clear();
     cl_double3 CM;
-    float pixelArea, detectorTilt, scalingFactor;
+    float scalingFactor;
     for(uint32_t k = 0; k != geometries.size(); k++)
     {
-        std::shared_ptr<geometry::Geometry3DParallelI> G = geometries[k];
-        pixelArea = G->pixelArea();
-        detectorTilt = G->detectorTilt();
-        scalingFactor = 1.0f / (pixelArea * detectorTilt);
-        G->projectionMatrixPXAsVector3((double*)&CM, geometryAtY);
+        std::shared_ptr<geometry::Geometry2DParallelI> G = geometries[k];
+        scalingFactor = 1.0f / G->pixelSpacing();
+        LOGI << io::xprintf("Projection %d: pixelSpacing=%f, scalingFactor=%f", k, G->pixelSpacing(), scalingFactor);
+        G->projectionMatrixPXAsVector3((double*)&CM, Z_LEVEL2D);
         PM3Vector.emplace_back(CM);
         scalingFactorVector.emplace_back(scalingFactor);
     }
     voxelSizes = cl_double3({ voxelSpacingX, voxelSpacingY, voxelSpacingZ });
-    voxelSizesF = cl_float3({ static_cast<float>(voxelSpacingX), static_cast<float>(voxelSpacingY),
-                              static_cast<float>(voxelSpacingZ) });
+    voxelSizesF = cl_float3({ static_cast<float>(voxelSpacingX), static_cast<float>(voxelSpacingY), static_cast<float>(voxelSpacingZ) });
     volumeCenter = cl_double2({ volumeCenterX, volumeCenterY });
     initReductionBuffers();
     return 0;
@@ -200,8 +188,7 @@ int BasePBCT2DOperator::allocateXBuffers(uint32_t xBufferCount)
     std::shared_ptr<cl::Buffer> xbufptr;
     while(this->x_buffers.size() < xBufferCount)
     {
-        xbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM,
-                                               nullptr, &err);
+        xbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM, nullptr, &err);
         if(err != CL_SUCCESS)
         {
             LOGE << io::xprintf("Unsucessful initialization of X buffer with error code %d!", err);
@@ -238,8 +225,7 @@ int BasePBCT2DOperator::allocateTmpXBuffers(uint32_t xBufferCount)
     std::shared_ptr<cl::Buffer> xbufptr;
     while(this->tmp_x_buffers.size() < xBufferCount)
     {
-        xbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM,
-                                               nullptr, &err);
+        xbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM, nullptr, &err);
         if(err != CL_SUCCESS)
         {
             LOGE << io::xprintf("Unsucessful initialization of X buffer with error code %d!", err);
@@ -256,8 +242,7 @@ int BasePBCT2DOperator::allocateTmpBBuffers(uint32_t bBufferCount)
     std::shared_ptr<cl::Buffer> bbufptr;
     while(this->tmp_b_buffers.size() < bBufferCount)
     {
-        bbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * BDIM,
-                                               nullptr, &err);
+        bbufptr = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * BDIM, nullptr, &err);
         if(err != CL_SUCCESS)
         {
             LOGE << io::xprintf("Unsucessful initialization of B buffer with error code %d!", err);
@@ -275,8 +260,7 @@ std::shared_ptr<cl::Buffer> BasePBCT2DOperator::getXBuffer(uint32_t i)
         return x_buffers[i];
     } else
     {
-        std::string err = io::xprintf(
-            "Index %d is out of range of the x_buffers vector of size %d!", i, x_buffers.size());
+        std::string err = io::xprintf("Index %d is out of range of the x_buffers vector of size %d!", i, x_buffers.size());
         LOGE << err;
         throw std::runtime_error(err);
     }
@@ -289,8 +273,7 @@ std::shared_ptr<cl::Buffer> BasePBCT2DOperator::getBBuffer(uint32_t i)
         return b_buffers[i];
     } else
     {
-        std::string err = io::xprintf(
-            "Index %d is out of range of the b_buffers vector of size %d!", i, b_buffers.size());
+        std::string err = io::xprintf("Index %d is out of range of the b_buffers vector of size %d!", i, b_buffers.size());
         LOGE << err;
         throw std::runtime_error(err);
     }
@@ -303,9 +286,7 @@ std::shared_ptr<cl::Buffer> BasePBCT2DOperator::getTmpXBuffer(uint32_t i)
         return tmp_x_buffers[i];
     } else
     {
-        std::string err
-            = io::xprintf("Index %d is out of range of the tmp_x_buffers vector of size %d!", i,
-                          tmp_x_buffers.size());
+        std::string err = io::xprintf("Index %d is out of range of the tmp_x_buffers vector of size %d!", i, tmp_x_buffers.size());
         LOGE << err;
         throw std::runtime_error(err);
     }
@@ -318,9 +299,7 @@ std::shared_ptr<cl::Buffer> BasePBCT2DOperator::getTmpBBuffer(uint32_t i)
         return tmp_b_buffers[i];
     } else
     {
-        std::string err
-            = io::xprintf("Index %d is out of range of the tmp_b_buffers vector of size %d!", i,
-                          tmp_b_buffers.size());
+        std::string err = io::xprintf("Index %d is out of range of the tmp_b_buffers vector of size %d!", i, tmp_b_buffers.size());
         LOGE << err;
         throw std::runtime_error(err);
     }
@@ -331,11 +310,8 @@ std::shared_ptr<cl::Buffer> BasePBCT2DOperator::getTmpBBuffer(uint32_t i)
  * @param projectionIncrement For OS SART 1 by default
  *
  */
-int BasePBCT2DOperator::backproject(cl::Buffer& B,
-                                    cl::Buffer& X,
-                                    uint32_t initialProjectionIndex,
-                                    uint32_t projectionIncrement,
-                                    float additionalScaling)
+int BasePBCT2DOperator::backproject(
+    cl::Buffer& B, cl::Buffer& X, uint32_t initialProjectionIndex, uint32_t projectionIncrement, float additionalScaling)
 {
     Q[0]->enqueueFillBuffer<cl_float>(X, FLOATZERO, 0, XDIM * sizeof(float));
     cl::NDRange globalRange(vdimx, vdimy);
@@ -359,19 +335,17 @@ int BasePBCT2DOperator::backproject(cl::Buffer& B,
             KCTERR("Footprint operators are not yet implemented for PBCT2D.");
         } else
         {
-            algFLOAT_pbct2d_cutting_voxel_backproject(X, B, offset, CM, vdims, voxelSizes,
-                                                      volumeCenter, pdims, scalingFactor, k_from,
-                                                      k_to, globalRange, localRange);
+            //	LOGI << io::xprintf("Backprojecting projection %d with scaling factor %f = %f(orig) * %f(additional)", i, scalingFactor,
+            //scalingFactorVector[i], additionalScaling);
+            algFLOAT_pbct2d_cutting_voxel_backproject(X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_to,
+                                                      globalRange, localRange);
         }
     }
     return 0;
 }
 
-int BasePBCT2DOperator::backproject_kaczmarz(cl::Buffer& B,
-                                             cl::Buffer& X,
-                                             uint32_t initialProjectionIndex,
-                                             uint32_t projectionIncrement,
-                                             float additionalScaling)
+int BasePBCT2DOperator::backproject_kaczmarz(
+    cl::Buffer& B, cl::Buffer& X, uint32_t initialProjectionIndex, uint32_t projectionIncrement, float additionalScaling)
 {
     Q[0]->enqueueFillBuffer<cl_float>(X, FLOATZERO, 0, XDIM * sizeof(float));
     cl::NDRange globalRange(vdimx, vdimy);
@@ -395,9 +369,8 @@ int BasePBCT2DOperator::backproject_kaczmarz(cl::Buffer& B,
             KCTERR("Footprint operators are not yet implemented for PBCT2D.");
         } else
         {
-            algFLOAT_pbct2d_cutting_voxel_backproject_kaczmarz(
-                X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
-                k_to, globalRange, localRange);
+            algFLOAT_pbct2d_cutting_voxel_backproject_kaczmarz(X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_to,
+                                                               globalRange, localRange);
         }
     }
     return 0;
@@ -408,11 +381,7 @@ int BasePBCT2DOperator::backproject_kaczmarz(cl::Buffer& B,
  * @param projectionIncrement For OS SART, 1 by default
  *
  */
-int BasePBCT2DOperator::project(cl::Buffer& X,
-                                cl::Buffer& B,
-                                uint32_t initialProjectionIndex,
-                                uint32_t projectionIncrement,
-                                float additionalScaling)
+int BasePBCT2DOperator::project(cl::Buffer& X, cl::Buffer& B, uint32_t initialProjectionIndex, uint32_t projectionIncrement, float additionalScaling)
 {
     Q[0]->enqueueFillBuffer<cl_float>(B, FLOATZERO, 0, BDIM * sizeof(float));
     cl::NDRange localRange;
@@ -450,25 +419,20 @@ int BasePBCT2DOperator::project(cl::Buffer& X,
             if(useBarrierImplementation)
             {
                 cl::NDRange globalRange(vdimx, vdimy);
-                algFLOAT_pbct2d_cutting_voxel_project_barrier(
-                    X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
-                    k_count, LOCALARRAYSIZE, globalRange, localRange);
+                algFLOAT_pbct2d_cutting_voxel_project_barrier(X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
+                                                              k_count, LOCALARRAYSIZE, globalRange, localRange);
             } else
             {
                 cl::NDRange globalRange(vdimx, vdimy);
-                algFLOAT_pbct2d_cutting_voxel_project(X, B, offset, CM, vdims, voxelSizes,
-                                                      volumeCenter, pdims, scalingFactor, k_from,
-                                                      k_count, globalRange, localRange);
+                algFLOAT_pbct2d_cutting_voxel_project(X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_count,
+                                                      globalRange, localRange);
             }
         }
     }
     return 0;
 }
 
-int BasePBCT2DOperator::kaczmarz_product(cl::Buffer& K,
-                                         uint32_t initialProjectionIndex,
-                                         uint32_t projectionIncrement,
-                                         float additionalScaling)
+int BasePBCT2DOperator::kaczmarz_product(cl::Buffer& K, uint32_t initialProjectionIndex, uint32_t projectionIncrement, float additionalScaling)
 {
     Q[0]->enqueueFillBuffer<cl_float>(K, FLOATZERO, 0, BDIM * sizeof(float));
     cl::NDRange localRange;
@@ -519,15 +483,13 @@ int BasePBCT2DOperator::kaczmarz_product(cl::Buffer& K,
                 //    K, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
                 //    k_count, LOCALARRAYSIZE, globalRange, localRange);
                 cl::NDRange globalRange(vdimx, vdimy);
-                algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(
-                    K, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
-                    k_count, globalRange, localRange);
+                algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(K, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_count,
+                                                               globalRange, localRange);
             } else
             {
                 cl::NDRange globalRange(vdimx, vdimy);
-                algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(
-                    K, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from,
-                    k_count, globalRange, localRange);
+                algFLOAT_pbct2d_cutting_voxel_kaczmarz_product(K, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_count,
+                                                               globalRange, localRange);
             }
         }
     }
@@ -553,39 +515,31 @@ int BasePBCT2DOperator::volume_gradient2D(cl::Buffer& F, cl::Buffer& GX, cl::Buf
     switch(useGradientType)
     {
     case GradientType::CentralDifference3Point:
-        algFLOATvector_Gradient2D_centralDifference_3point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_centralDifference_3point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::CentralDifference5Point:
-        algFLOATvector_Gradient2D_centralDifference_5point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_centralDifference_5point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::ForwardDifference2Point:
-        algFLOATvector_Gradient2D_forwardDifference_2point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_2point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::ForwardDifference3Point:
-        algFLOATvector_Gradient2D_forwardDifference_3point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_3point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference4Point:
-        algFLOATvector_Gradient2D_forwardDifference_4point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_4point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference5Point:
-        algFLOATvector_Gradient2D_forwardDifference_5point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_5point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference6Point:
-        algFLOATvector_Gradient2D_forwardDifference_6point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_6point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference7Point:
-        algFLOATvector_Gradient2D_forwardDifference_7point(F, GX, GY, vdims, voxelSizesF,
-                                                           globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_7point(F, GX, GY, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     default:
@@ -606,39 +560,31 @@ int BasePBCT2DOperator::volume_gradient2D_adjoint(cl::Buffer& GX, cl::Buffer& GY
     switch(useGradientType)
     {
     case GradientType::CentralDifference3Point:
-        algFLOATvector_Gradient2D_centralDifference_3point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_centralDifference_3point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::CentralDifference5Point:
-        algFLOATvector_Gradient2D_centralDifference_5point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_centralDifference_5point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::ForwardDifference2Point:
-        algFLOATvector_Gradient2D_forwardDifference_2point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_2point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     case GradientType::ForwardDifference3Point:
-        algFLOATvector_Gradient2D_forwardDifference_3point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_3point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference4Point:
-        algFLOATvector_Gradient2D_forwardDifference_4point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_4point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference5Point:
-        algFLOATvector_Gradient2D_forwardDifference_5point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_5point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference6Point:
-        algFLOATvector_Gradient2D_forwardDifference_6point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_6point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
     case GradientType::ForwardDifference7Point:
-        algFLOATvector_Gradient2D_forwardDifference_7point_adjoint(
-            GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
+        algFLOATvector_Gradient2D_forwardDifference_7point_adjoint(GX, GY, D, vdims, voxelSizesF, globalRangeGradient, localRangeGradient);
         break;
 
     default:
@@ -653,13 +599,11 @@ int BasePBCT2DOperator::volume_gradient2D_adjoint(cl::Buffer& GX, cl::Buffer& GY
 std::vector<float> BasePBCT2DOperator::computeScalingFactors()
 {
     std::vector<float> scalingFactors;
-    float pixelArea, detectorTilt, scalingFactor;
+    float scalingFactor;
     for(uint32_t k = 0; k != pdimz; k++)
     {
-        std::shared_ptr<geometry::Geometry3DParallelI> G = geometries[k];
-        pixelArea = G->pixelArea();
-        detectorTilt = G->detectorTilt();
-        scalingFactor = 1.0f / (pixelArea * detectorTilt);
+        std::shared_ptr<geometry::Geometry2DParallelI> G = geometries[k];
+        scalingFactor = 1.0f / G->pixelSpacing();
         scalingFactors.emplace_back(scalingFactor);
     }
     return scalingFactors;
@@ -670,8 +614,7 @@ void BasePBCT2DOperator::writeVolume(cl::Buffer& X, float* x, std::string path)
     bufferIntoArray(X, x, XDIM);
     bool arrayxmajor = true;
     bool outxmajor = true;
-    io::DenFileInfo::create3DDenFileFromArray(x, arrayxmajor, path, io::DenSupportedType::FLOAT32,
-                                              vdimx, vdimy, vdimz, outxmajor);
+    io::DenFileInfo::create3DDenFileFromArray(x, arrayxmajor, path, io::DenSupportedType::FLOAT32, vdimx, vdimy, vdimz, outxmajor);
 }
 
 void BasePBCT2DOperator::writeProjections(cl::Buffer& B, float* b, std::string path)
@@ -679,8 +622,7 @@ void BasePBCT2DOperator::writeProjections(cl::Buffer& B, float* b, std::string p
     bufferIntoArray(B, b, BDIM);
     bool arrayxmajor = false;
     bool outxmajor = true;
-    io::DenFileInfo::create3DDenFileFromArray(b, arrayxmajor, path, io::DenSupportedType::FLOAT32,
-                                              pdimx, pdimy, pdimz, outxmajor);
+    io::DenFileInfo::create3DDenFileFromArray(b, arrayxmajor, path, io::DenSupportedType::FLOAT32, pdimx, pdimy, pdimz, outxmajor);
 }
 
 void BasePBCT2DOperator::setTimestamp(bool finishCommandQueue)
@@ -693,8 +635,7 @@ void BasePBCT2DOperator::setTimestamp(bool finishCommandQueue)
 }
 std::chrono::milliseconds BasePBCT2DOperator::millisecondsFromTimestamp(bool setNewTimestamp)
 {
-    std::chrono::milliseconds ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - timestamp);
+    std::chrono::milliseconds ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - timestamp);
     if(setNewTimestamp)
     {
         setTimestamp(false);
@@ -702,8 +643,7 @@ std::chrono::milliseconds BasePBCT2DOperator::millisecondsFromTimestamp(bool set
     return ms;
 }
 
-std::string
-BasePBCT2DOperator::printTime(std::string msg, bool finishCommandQueue, bool setNewTimestamp)
+std::string BasePBCT2DOperator::printTime(std::string msg, bool finishCommandQueue, bool setNewTimestamp)
 {
     if(finishCommandQueue)
     {

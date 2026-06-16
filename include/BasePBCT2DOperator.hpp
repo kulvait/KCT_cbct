@@ -14,7 +14,7 @@
 #include "BufferedFrame2D.hpp"
 #include "DEN/DenAsyncFrame2DWritter.hpp"
 #include "DEN/DenProjectionMatrixReader.hpp"
-#include "GEOMETRY/Geometry3DParallelI.hpp"
+#include "GEOMETRY/Geometry2DParallelI.hpp"
 #include "GradientType.hpp"
 #include "Kniha.hpp"
 #include "MATRIX/LightProjectionMatrix.hpp"
@@ -77,8 +77,8 @@ public:
 
     void useJacobiVectorCLCode();
 
-    int problemSetup(std::vector<std::shared_ptr<geometry::Geometry3DParallelI>> geometries,
-                     double geometryAtY,
+    int problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
+                     double Z_LEVEL2D,
                      double voxelSpacingX,
                      double voxelSpacingY,
                      double voxelSpacingZ,
@@ -115,8 +115,8 @@ protected:
     cl_double3 voxelSizes;
     cl_float3 voxelSizesF;
     cl_double2 volumeCenter;
-    std::vector<std::shared_ptr<geometry::Geometry3DParallelI>> geometries;
-    double geometryAtY;
+    std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries;
+    double Z_LEVEL2D;
     std::vector<cl_double3> PM3Vector;
     std::vector<float> scalingFactorVector;
 

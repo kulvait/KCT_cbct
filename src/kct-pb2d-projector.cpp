@@ -20,13 +20,15 @@
 #include "DEN/DenAsyncFrame2DWritter.hpp"
 #include "DEN/DenFileInfo.hpp"
 #include "DEN/DenFrame2DReader.hpp"
-#include "DEN/DenGeometry3DParallelReader.hpp"
+#include "DEN/DenGeometry2DParallelReader.hpp"
 #include "DEN/DenSupportedType.hpp"
 #include "PROG/ArgumentsForce.hpp"
 #include "PROG/ArgumentsFramespec.hpp"
 #include "PROG/Program.hpp"
 #include "PartialParallelBeam2DProjector.hpp"
 #include "SMA/BufferedSparseMatrixFloatWritter.hpp"
+#include "GEOMETRY/Geometry2DParallelI.hpp"
+#include "GEOMETRY/Geometry2DParallel.hpp"
 
 using namespace KCT;
 using namespace KCT::util;
@@ -185,15 +187,14 @@ int main(int argc, char* argv[])
     }
     PRG.startLog(true);
     std::string xpath = PRG.getRunTimeInfo().getExecutableDirectoryPath();
-    std::shared_ptr<io::DenGeometry3DParallelReader> geometryReader
-        = std::make_shared<io::DenGeometry3DParallelReader>(ARG.inputProjectionMatrices,
-                                                            ARG.inputDetectorTilts);
-    std::vector<std::shared_ptr<geometry::Geometry3DParallelI>> geometryVector;
-    std::shared_ptr<geometry::Geometry3DParallelI> geometry;
+    std::shared_ptr<io::DenGeometry2DParallelReader> geometryReader
+        = std::make_shared<io::DenGeometry2DParallelReader>(ARG.inputProjectionMatrices);
+    std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometryVector;
+    std::shared_ptr<geometry::Geometry2DParallelI> geometry;
     for(uint32_t i = 0; i != ARG.frames.size(); i++)
     {
         uint32_t k = ARG.frames[i];
-        geometry = std::make_shared<geometry::Geometry3DParallel>(geometryReader->readGeometry(k));
+        geometry = std::make_shared<geometry::Geometry2DParallel>(geometryReader->readGeometry(k));
         geometryVector.emplace_back(geometry);
     }
     cl::NDRange projectorLocalNDRange = cl::NDRange(

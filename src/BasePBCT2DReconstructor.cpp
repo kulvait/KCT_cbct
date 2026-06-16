@@ -10,9 +10,7 @@ namespace KCT {
  *
  * @return
  */
-int BasePBCT2DReconstructor::initializeVectors(float* projections,
-                                               float* volume,
-                                               bool useVolumeAsInitialX0)
+int BasePBCT2DReconstructor::initializeVectors(float* projections, float* volume, bool useVolumeAsInitialX0)
 {
     this->useVolumeAsInitialX0 = useVolumeAsInitialX0;
     this->b = projections;
@@ -22,12 +20,10 @@ int BasePBCT2DReconstructor::initializeVectors(float* projections,
     // Initialize buffers
     if(useVolumeAsInitialX0)
     {
-        x_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE | CL_MEM_COPY_HOST_PTR,
-                                             sizeof(float) * XDIM, (void*)volume, &err);
+        x_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE | CL_MEM_COPY_HOST_PTR, sizeof(float) * XDIM, (void*)volume, &err);
     } else
     {
-        x_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM,
-                                             nullptr, &err);
+        x_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_WRITE, sizeof(float) * XDIM, nullptr, &err);
     }
     if(err != CL_SUCCESS)
     {
@@ -35,8 +31,7 @@ int BasePBCT2DReconstructor::initializeVectors(float* projections,
         return -1;
     }
     size_t BDIM_bs = sizeof(float) * uint64_t(BDIM);
-    b_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, BDIM_bs,
-                                         (void*)projections, &err);
+    b_buf = std::make_shared<cl::Buffer>(*context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, BDIM_bs, (void*)projections, &err);
     if(err != CL_SUCCESS)
     {
         LOGE << io::xprintf("Unsucessful initialization of buffer with error code %d!", err);
@@ -67,6 +62,7 @@ void BasePBCT2DReconstructor::simpleBackprojection(BackprojectorScalingMethod sc
     if(scalingType == BackprojectorScalingMethod::FBPScaling)
     {
         backprojectorScaling = pi / pdimz;
+        LOGI << io::xprintf("Using FBP scaling with pdimz=%d backprojector scaling factor %f = pi / pdimz", pdimz, backprojectorScaling);
         backproject(*b_buf, *x_buf, 0, 1, backprojectorScaling);
     } else if(scalingType == BackprojectorScalingMethod::NaturalScaling)
     {
@@ -84,14 +80,14 @@ void BasePBCT2DReconstructor::simpleBackprojection(BackprojectorScalingMethod sc
     } else if(scalingType == BackprojectorScalingMethod::KaczmarzScaling)
     {
         allocateBBuffers(2);
-        std::shared_ptr<cl::Buffer> kaczmarz_bbuf =  getBBuffer(0);
+        std::shared_ptr<cl::Buffer> kaczmarz_bbuf = getBBuffer(0);
         std::shared_ptr<cl::Buffer> bscaled_bbuf = getBBuffer(1);
         kaczmarz_product(*kaczmarz_bbuf);
         algFLOATvector_invert_except_zero(*kaczmarz_bbuf, BDIM); // Invert it for multiplication
         algFLOATvector_C_equals_A_times_B(*b_buf, *kaczmarz_bbuf, *bscaled_bbuf, BDIM);
         backprojectorScaling = 1.0f / pdimz;
         backproject_kaczmarz(*bscaled_bbuf, *x_buf, 0, 1, backprojectorScaling);
-    } else// scalingType == BackprojectorScalingMethod::NoScaling
+    } else // scalingType == BackprojectorScalingMethod::NoScaling
     {
         backproject(*b_buf, *x_buf);
     }
@@ -103,8 +99,7 @@ void BasePBCT2DReconstructor::writeVolume(cl::Buffer& X, std::string path)
     bufferIntoArray(X, x, XDIM);
     bool arrayxmajor = true;
     bool outxmajor = true;
-    io::DenFileInfo::create3DDenFileFromArray(x, arrayxmajor, path, io::DenSupportedType::FLOAT32,
-                                              vdimx, vdimy, vdimz, outxmajor);
+    io::DenFileInfo::create3DDenFileFromArray(x, arrayxmajor, path, io::DenSupportedType::FLOAT32, vdimx, vdimy, vdimz, outxmajor);
 }
 
 void BasePBCT2DReconstructor::writeProjections(cl::Buffer& B, std::string path)
@@ -112,13 +107,10 @@ void BasePBCT2DReconstructor::writeProjections(cl::Buffer& B, std::string path)
     bufferIntoArray(B, b, BDIM);
     bool arrayxmajor = false;
     bool outxmajor = true;
-    io::DenFileInfo::create3DDenFileFromArray(b, arrayxmajor, path, io::DenSupportedType::FLOAT32,
-                                              pdimx, pdimy, pdimz, outxmajor);
+    io::DenFileInfo::create3DDenFileFromArray(b, arrayxmajor, path, io::DenSupportedType::FLOAT32, pdimx, pdimy, pdimz, outxmajor);
 }
 
-void BasePBCT2DReconstructor::setReportingParameters(bool verbose,
-                                                     uint32_t reportKthIteration,
-                                                     std::string intermediatePrefix)
+void BasePBCT2DReconstructor::setReportingParameters(bool verbose, uint32_t reportKthIteration, std::string intermediatePrefix)
 {
     this->verbose = verbose;
     this->reportKthIteration = reportKthIteration;

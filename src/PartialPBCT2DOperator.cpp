@@ -1,6 +1,5 @@
 #include "PartialPBCT2DOperator.hpp"
 
-
 namespace KCT {
 
 int PartialPBCT2DOperator::initializeOpenCL(uint32_t platformID,
@@ -119,7 +118,7 @@ void PartialPBCT2DOperator::useJacobiVectorCLCode()
     }
 }
 
-int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geometry3DParallelI>> geometries,
+int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
                                         double voxelSpacingX,
                                         double voxelSpacingY,
                                         double voxelSpacingZ,
@@ -137,18 +136,12 @@ int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Ge
         LOGI << ERR;
     }
     this->geometries = geometries;
-    PM8Vector.clear();
     scalingFactorVector.clear();
-    cl_double8 CM;
-    float pixelArea, detectorTilt, scalingFactor;
+    float scalingFactor;
     for(uint32_t k = 0; k != geometries.size(); k++)
     {
-        std::shared_ptr<geometry::Geometry3DParallelI> G = geometries[k];
-        pixelArea = G->pixelArea();
-        detectorTilt = G->detectorTilt();
-        scalingFactor = 1.0f / (pixelArea * detectorTilt);
-        G->projectionMatrixAsVector8((double*)&CM);
-        PM8Vector.emplace_back(CM);
+        std::shared_ptr<geometry::Geometry2DParallelI> G = geometries[k];
+        scalingFactor = 1.0f / G->pixelSpacing();
         scalingFactorVector.emplace_back(scalingFactor);
     }
     voxelSizes = cl_double3({ voxelSpacingX, voxelSpacingY, voxelSpacingZ });
@@ -370,16 +363,17 @@ int PartialPBCT2DOperator::project_partial(uint32_t QID,
     } else
     {
         i_start = initialProjectionIndex;
-        i_stop = PM8Vector.size();
+        i_stop = geometries.size();
     }
 
-    std::shared_ptr<geometry::Geometry3DParallelI> G;
+    std::shared_ptr<geometry::Geometry2DParallelI> G;
     for(std::size_t i = i_start; i < i_stop; i += projectionIncrement)
     {
         if(i >= geometries_from && i < geometries_to)
         {
             G = geometries[i];
-            G->projectionMatrixPXAsVector3((double*)&CM, 0.0);
+            double Z_LEVEL2D = xslab_z_offset + static_cast<double>(xslab_vdimz_local) / 2.0;
+            G->projectionMatrixPXAsVector3((double*)&CM, Z_LEVEL2D);
             scalingFactor = scalingFactorVector[i];
             IND = i - geometries_from;
             offset = IND * frameSize + xslab_z_offset;
@@ -417,13 +411,11 @@ int PartialPBCT2DOperator::project_partial(uint32_t QID,
 std::vector<float> PartialPBCT2DOperator::computeScalingFactors()
 {
     std::vector<float> scalingFactors;
-    float pixelArea, detectorTilt, scalingFactor;
+    float scalingFactor;
     for(uint32_t k = 0; k != geometries.size(); k++)
     {
-        std::shared_ptr<geometry::Geometry3DParallelI> G = geometries[k];
-        pixelArea = G->pixelArea();
-        detectorTilt = G->detectorTilt();
-        scalingFactor = 1.0f / (pixelArea * detectorTilt);
+        std::shared_ptr<geometry::Geometry2DParallelI> G = geometries[k];
+        scalingFactor = 1.0f / G->pixelSpacing();
         scalingFactors.emplace_back(scalingFactor);
     }
     return scalingFactors;
