@@ -22,13 +22,13 @@
 #include "DEN/DenFrame2DReader.hpp"
 #include "DEN/DenGeometry2DParallelReader.hpp"
 #include "DEN/DenSupportedType.hpp"
+#include "GEOMETRY/Geometry2DParallel.hpp"
+#include "GEOMETRY/Geometry2DParallelI.hpp"
 #include "PROG/ArgumentsForce.hpp"
 #include "PROG/ArgumentsFramespec.hpp"
 #include "PROG/Program.hpp"
 #include "PartialParallelBeam2DProjector.hpp"
 #include "SMA/BufferedSparseMatrixFloatWritter.hpp"
-#include "GEOMETRY/Geometry2DParallelI.hpp"
-#include "GEOMETRY/Geometry2DParallel.hpp"
 
 using namespace KCT;
 using namespace KCT::util;
@@ -66,18 +66,15 @@ public:
         volumeSizeY = inf.dimy();
         volumeSizeZ = inf.dimz();
         totalVolumeSize = uint64_t(volumeSizeX) * uint64_t(volumeSizeY) * uint64_t(volumeSizeZ);
-        totalProjectionSize
-            = uint64_t(projectionSizeX) * uint64_t(projectionSizeY) * uint64_t(projectionSizeZ);
+        totalProjectionSize = uint64_t(projectionSizeX) * uint64_t(projectionSizeY) * uint64_t(projectionSizeZ);
         if(totalVolumeSize > INT_MAX)
         {
-            LOGW << io::xprintf("Volume size %lu is bigger than INT_MAX=%lu.", totalVolumeSize,
-                                INT_MAX);
+            LOGW << io::xprintf("Volume size %lu is bigger than INT_MAX=%lu.", totalVolumeSize, INT_MAX);
         }
         // End parsing arguments
         if(totalProjectionSize > INT_MAX)
         {
-            LOGW << io::xprintf("Total projection size %lu is bigger than INT_MAX=%lu.",
-                                totalProjectionSize, INT_MAX);
+            LOGW << io::xprintf("Total projection size %lu is bigger than INT_MAX=%lu.", totalProjectionSize, INT_MAX);
         }
         io::DenSupportedType t = inf.getElementType();
         if(t != io::DenSupportedType::FLOAT32)
@@ -101,6 +98,7 @@ public:
     // Negative means do not use partial projector implementation
     int64_t partialProjectorBytesize = -1;
     uint32_t baseOffset = 0;
+    double zLevel2DOrigin = 0.0;
     bool noFrameOffset = false;
     std::string inputVolume;
     std::string inputProjectionMatrices;
@@ -119,10 +117,7 @@ public:
 void Args::defineArguments()
 {
     std::string optstr;
-    cliApp
-        ->add_option("input_volume", inputVolume, "Volume to project FLOAT32 [sizex, sizey, sizez]")
-        ->required()
-        ->check(CLI::ExistingFile);
+    cliApp->add_option("input_volume", inputVolume, "Volume to project FLOAT32 [sizex, sizey, sizez]")->required()->check(CLI::ExistingFile);
     cliApp
         ->add_option("input_projection_matrices", inputProjectionMatrices,
                      "Projection matrices of parallel ray geometry to be input of the computation."
@@ -136,12 +131,11 @@ void Args::defineArguments()
              "file is supplied, orthogonality of incomming rays to the detector is assumed, that "
              "effectivelly means all these parameters are 1.0.";
     cliApp->add_option("--detectorTilt", inputDetectorTilts, optstr);
-    optstr = io::xprintf(
-        "If this parameter is negative, no partitioning is to be performed. "
-        "If it is zero, partial projection implementation with default bytesize of the arrays "
-        "will be used, if it is positive, the parameter is interpretted as a maximal size of "
-        "the memory block on the host device [defaults to %ld].",
-        partialProjectorBytesize);
+    optstr = io::xprintf("If this parameter is negative, no partitioning is to be performed. "
+                         "If it is zero, partial projection implementation with default bytesize of the arrays "
+                         "will be used, if it is positive, the parameter is interpretted as a maximal size of "
+                         "the memory block on the host device [defaults to %ld].",
+                         partialProjectorBytesize);
     cliApp->add_option("--partial-projection-bytesize", partialProjectorBytesize, optstr);
     addForceArgs();
     addFramespecArgs();
@@ -150,14 +144,17 @@ void Args::defineArguments()
     addSiddonProjectorArgs();
     addCenterVoxelProjectorArgs();
     cliApp->add_option("-b,--base_offset", baseOffset, "Base offset of projections indexing.");
-    cliApp->add_option(
-        "--right-hand-side", rightHandSide,
-        "If the parameter is specified, then we also compute the norm of the right hand "
-        "side from the projected vector.");
+    cliApp->add_option("--right-hand-side", rightHandSide,
+                       "If the parameter is specified, then we also compute the norm of the right hand "
+                       "side from the projected vector.");
     addProjectionSizeArgs();
     addProjectorLocalNDRangeArgs();
     addVolumeCenterArgs();
     addVoxelSizeArgs();
+    og_geometry->add_option("--z-level2d-origin", zLevel2DOrigin,
+                            "Geometry z coordinate of volume slice 0, slice k is evaluated at "
+                            "z = zLevel2DOrigin + k. Each partition block of slices is evaluated at its center slice. "
+                            "Matters only for projection matrices with nonzero z component.");
     addCLSettingsArgs();
     addRelaxedArg();
 }
@@ -166,8 +163,7 @@ int main(int argc, char* argv[])
 {
     using namespace KCT::util;
     Program PRG(argc, argv);
-    std::string prgInfo
-        = "OpenCL implementation of the PBCVP 2D and other projectors for parallel rays geometry.";
+    std::string prgInfo = "OpenCL implementation of the PBCVP 2D and other projectors for parallel rays geometry.";
     if(version::MODIFIED_SINCE_COMMIT == true)
     {
         prgInfo = io::xprintf("%s Dirty commit %s", prgInfo.c_str(), version::GIT_COMMIT_ID);
@@ -187,8 +183,7 @@ int main(int argc, char* argv[])
     }
     PRG.startLog(true);
     std::string xpath = PRG.getRunTimeInfo().getExecutableDirectoryPath();
-    std::shared_ptr<io::DenGeometry2DParallelReader> geometryReader
-        = std::make_shared<io::DenGeometry2DParallelReader>(ARG.inputProjectionMatrices);
+    std::shared_ptr<io::DenGeometry2DParallelReader> geometryReader = std::make_shared<io::DenGeometry2DParallelReader>(ARG.inputProjectionMatrices);
     std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometryVector;
     std::shared_ptr<geometry::Geometry2DParallelI> geometry;
     for(uint32_t i = 0; i != ARG.frames.size(); i++)
@@ -197,18 +192,15 @@ int main(int argc, char* argv[])
         geometry = std::make_shared<geometry::Geometry2DParallel>(geometryReader->readGeometry(k));
         geometryVector.emplace_back(geometry);
     }
-    cl::NDRange projectorLocalNDRange = cl::NDRange(
-        ARG.projectorLocalNDRange[0], ARG.projectorLocalNDRange[1], ARG.projectorLocalNDRange[2]);
+    cl::NDRange projectorLocalNDRange = cl::NDRange(ARG.projectorLocalNDRange[0], ARG.projectorLocalNDRange[1], ARG.projectorLocalNDRange[2]);
     cl::NDRange backprojectorLocalNDRange
-        = cl::NDRange(ARG.backprojectorLocalNDRange[0], ARG.backprojectorLocalNDRange[1],
-                      ARG.backprojectorLocalNDRange[2]);
+        = cl::NDRange(ARG.backprojectorLocalNDRange[0], ARG.backprojectorLocalNDRange[1], ARG.backprojectorLocalNDRange[2]);
 
     // Construct projector and initialize OpenCL
     uint64_t partialProjectionBytesize = 0;
     if(ARG.partialProjectorBytesize < 0)
     {
-        partialProjectionBytesize
-            = std::max(ARG.totalProjectionSize, ARG.totalVolumeSize) * sizeof(float);
+        partialProjectionBytesize = std::max(ARG.totalProjectionSize, ARG.totalVolumeSize) * sizeof(float);
     } else if(ARG.partialProjectorBytesize == 0)
     {
         partialProjectionBytesize = 2147483648; // 256*1024*1024*8
@@ -216,9 +208,8 @@ int main(int argc, char* argv[])
     {
         partialProjectionBytesize = ARG.partialProjectorBytesize;
     }
-    PartialParallelBeam2DProjector PBCVP(
-        ARG.projectionSizeX, ARG.projectionSizeY, ARG.projectionSizeZ, ARG.volumeSizeX,
-        ARG.volumeSizeY, ARG.volumeSizeZ, ARG.CLitemsPerWorkgroup, partialProjectionBytesize);
+    PartialParallelBeam2DProjector PBCVP(ARG.projectionSizeX, ARG.projectionSizeY, ARG.projectionSizeZ, ARG.volumeSizeX, ARG.volumeSizeY,
+                                         ARG.volumeSizeZ, ARG.CLitemsPerWorkgroup, partialProjectionBytesize);
     // PBCVP.initializeAllAlgorithms();
     if(ARG.useSiddonProjector)
     {
@@ -231,17 +222,14 @@ int main(int argc, char* argv[])
     {
         PBCVP.getCTOperator()->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
     }
-    int ecd = PBCVP.getCTOperator()->initializeOpenCL(
-        ARG.CLplatformID, &ARG.CLdeviceIDs[0], ARG.CLdeviceIDs.size(), xpath, ARG.CLdebug,
-        ARG.CLrelaxed, projectorLocalNDRange, backprojectorLocalNDRange);
+    int ecd = PBCVP.getCTOperator()->initializeOpenCL(ARG.CLplatformID, &ARG.CLdeviceIDs[0], ARG.CLdeviceIDs.size(), xpath, ARG.CLdebug,
+                                                      ARG.CLrelaxed, projectorLocalNDRange, backprojectorLocalNDRange);
     if(ecd < 0)
     {
         std::string ERR = io::xprintf("Could not initialize OpenCL platform %d.", ARG.CLplatformID);
         KCTERR(ERR);
     }
-    PBCVP.getCTOperator()->problemSetup(geometryVector, ARG.voxelSizeX, ARG.voxelSizeY,
-                                        ARG.voxelSizeZ, ARG.volumeCenterX, ARG.volumeCenterY,
-                                        ARG.volumeCenterZ);
+    PBCVP.getCTOperator()->problemSetup(geometryVector, ARG.zLevel2DOrigin, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
     float* volume = new float[ARG.totalVolumeSize];
     float* projection = new float[ARG.totalProjectionSize];
     float* projection_rhs = nullptr;
@@ -266,9 +254,8 @@ int main(int argc, char* argv[])
     }
     bool projectionxmajor = false;
     bool writexmajor = true;
-    io::DenFileInfo::create3DDenFileFromArray(
-        projection, projectionxmajor, ARG.outputProjection, io::DenSupportedType::FLOAT32,
-        ARG.projectionSizeX, ARG.projectionSizeY, ARG.projectionSizeZ, writexmajor);
+    io::DenFileInfo::create3DDenFileFromArray(projection, projectionxmajor, ARG.outputProjection, io::DenSupportedType::FLOAT32, ARG.projectionSizeX,
+                                              ARG.projectionSizeY, ARG.projectionSizeZ, writexmajor);
     delete[] volume;
     delete[] projection;
     if(projection_rhs != nullptr)

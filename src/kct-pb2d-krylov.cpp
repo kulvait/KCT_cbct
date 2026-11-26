@@ -56,9 +56,9 @@ public:
     uint64_t totalProjectionSize;
     uint64_t projectionFrameSize;
     uint64_t totalVolumeSize;
+    double zLevel2DOrigin = 0.0;
     uint32_t slabFrom = 0;
     uint32_t slabSize = 0;
-    uint32_t baseOffset = 0;
     double tikhonovLambdaL2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaV2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaLaplace2D = std::numeric_limits<float>::quiet_NaN();
@@ -219,6 +219,11 @@ void Args::defineArguments()
     // Reconstruction geometry
     bool includeVolumeSizez = false;
     addVolumeSizeArgs(includeVolumeSizez);
+    og_geometry->add_option("--z-level2d-origin", zLevel2DOrigin,
+                            "Geometry z coordinate of detector row 0, row k is evaluated at "
+                            "z = zLevel2DOrigin + k. The reconstructed slab is evaluated at its center row "
+                            "zLevel2DOrigin + slabFrom + (slabSize - 1) / 2. "
+                            "Matters only for projection matrices with nonzero z component.");
     og_geometry->add_option("--slab-from", slabFrom, "Use for slab reconstruction, reconstruct only part of the projection data.");
     og_geometry->add_option("--slab-size", slabSize,
                             "Use for slab reconstruction, reconstruct only part of the projection "
@@ -493,11 +498,12 @@ int main(int argc, char* argv[])
         bname = bname.substr(0, bname.find_last_of("."));
         startPath = io::xprintf("%s/%s_", startPath.c_str(), bname.c_str());
         LOGI << io::xprintf("startpath=%s", startPath.c_str());
+        double Z_LEVEL2D = ARG.zLevel2DOrigin + static_cast<double>(ARG.slabFrom) + 0.5 * (static_cast<double>(ARG.slabSize) - 1.0);
         if(ARG.cgls)
         {
             std::shared_ptr<CGLSPBCT2DReconstructor> cgls = std::make_shared<CGLSPBCT2DReconstructor>(
                 ARG.projectionSizeX, ARG.slabSize, ARG.projectionSizeZ, ARG.volumeSizeX, ARG.volumeSizeY, ARG.slabSize, ARG.CLitemsPerWorkgroup);
-            cgls->setReportingParameters(ARG.verbose, ARG.reportKthIteration, startPath);
+            cgls->setReportingParameters(ARG.verbose, ARG.reportKthIteration, startPath, ARG.disableExpensiveReporting);
             // testing
             //    io::readBytesFrom("/tmp/X.den", 6, (uint8_t*)volume, ARG.totalVolumeSize *
             //       4);
@@ -532,9 +538,7 @@ int main(int argc, char* argv[])
                 KCTERR(ERR);
             }
             bool X0initialized = ARG.initialVectorX0 != "";
-            float geometryAtY = ARG.voxelSizeY * (static_cast<float>(ARG.slabFrom) + 0.5f * static_cast<float>(ARG.slabSize));
-            cgls->problemSetup(geometryVector, geometryAtY, ARG.voxelSizeX, ARG.voxelSizeY, ARG.voxelSizeZ, ARG.volumeCenterX, ARG.volumeCenterY,
-                               ARG.volumeCenterZ);
+            cgls->problemSetup(geometryVector, Z_LEVEL2D, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
             ecd = cgls->initializeVectors(projection, volume, X0initialized);
             if(ecd != 0)
             {
@@ -616,9 +620,7 @@ int main(int argc, char* argv[])
                 KCTERR(ERR);
             }
             bool X0initialized = ARG.initialVectorX0 != "";
-            float geometryAtY = ARG.voxelSizeY * (static_cast<float>(ARG.slabFrom) + 0.5f * static_cast<float>(ARG.slabSize));
-            pdhg->problemSetup(geometryVector, geometryAtY, ARG.voxelSizeX, ARG.voxelSizeY, ARG.voxelSizeZ, ARG.volumeCenterX, ARG.volumeCenterY,
-                               ARG.volumeCenterZ);
+            pdhg->problemSetup(geometryVector, Z_LEVEL2D, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
             ecd = pdhg->initializeVectors(projection, volume, X0initialized);
             if(ecd != 0)
             {

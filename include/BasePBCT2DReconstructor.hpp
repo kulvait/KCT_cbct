@@ -57,9 +57,14 @@ public:
     void simpleBackprojection(BackprojectorScalingMethod scalingType
                               = BackprojectorScalingMethod::NoScaling);
 
+    /**
+     * @param disableExpensiveReporting When true, skip norm computations that serve only for
+     * logging, e.g. |Ax0-b| at initialization.
+     */
     void setReportingParameters(bool verbose,
                                 uint32_t reportKthIteration = 0,
-                                std::string intermediatePrefix = "");
+                                std::string intermediatePrefix = "",
+                                bool disableExpensiveReporting = false);
     int initializeVectors(float* projection, float* volume, bool volumeContainsX0);
     double adjointProductTest();
 
@@ -73,6 +78,7 @@ protected:
     float* b = nullptr; // Projection data
 
     uint32_t reportKthIteration = 0;
+    bool disableExpensiveReporting = false;
     // Auxiliary functions
     void writeVolume(cl::Buffer& X, std::string path);
     void writeProjections(cl::Buffer& B, std::string path);

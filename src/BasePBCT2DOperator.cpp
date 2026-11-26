@@ -147,10 +147,8 @@ int BasePBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geome
                                      double Z_LEVEL2D,
                                      double voxelSpacingX,
                                      double voxelSpacingY,
-                                     double voxelSpacingZ,
                                      double volumeCenterX,
-                                     double volumeCenterY,
-                                     double volumeCenterZ)
+                                     double volumeCenterY)
 {
     if(geometries.size() != pdimz)
     {
@@ -161,7 +159,7 @@ int BasePBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geome
     this->Z_LEVEL2D = Z_LEVEL2D;
     this->voxelSpacingX = voxelSpacingX;
     this->voxelSpacingY = voxelSpacingY;
-    this->voxelSpacingZ = voxelSpacingZ;
+    this->voxelSpacingZ = 1.0; // For 2D parallel beam, we use 1.0 for slice scaling but voxel pixel relation shall compensate
     PM3Vector.clear();
     scalingFactorVector.clear();
     cl_double3 CM;
@@ -170,7 +168,11 @@ int BasePBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geome
     {
         std::shared_ptr<geometry::Geometry2DParallelI> G = geometries[k];
         scalingFactor = 1.0f / G->pixelSpacing();
-        LOGI << io::xprintf("Projection %d: pixelSpacing=%f, scalingFactor=%f", k, G->pixelSpacing(), scalingFactor);
+        if(k == 0)
+        {
+            // Avoid logging all projections, just log the first one for debugging purposes
+            LOGI << io::xprintf("Projection %d: pixelSpacing=%f, scalingFactor=%f", k, G->pixelSpacing(), scalingFactor);
+        }
         G->projectionMatrixPXAsVector3((double*)&CM, Z_LEVEL2D);
         PM3Vector.emplace_back(CM);
         scalingFactorVector.emplace_back(scalingFactor);
@@ -336,7 +338,7 @@ int BasePBCT2DOperator::backproject(
         } else
         {
             //	LOGI << io::xprintf("Backprojecting projection %d with scaling factor %f = %f(orig) * %f(additional)", i, scalingFactor,
-            //scalingFactorVector[i], additionalScaling);
+            // scalingFactorVector[i], additionalScaling);
             algFLOAT_pbct2d_cutting_voxel_backproject(X, B, offset, CM, vdims, voxelSizes, volumeCenter, pdims, scalingFactor, k_from, k_to,
                                                       globalRange, localRange);
         }

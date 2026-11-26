@@ -110,11 +110,15 @@ void BasePBCT2DReconstructor::writeProjections(cl::Buffer& B, std::string path)
     io::DenFileInfo::create3DDenFileFromArray(b, arrayxmajor, path, io::DenSupportedType::FLOAT32, pdimx, pdimy, pdimz, outxmajor);
 }
 
-void BasePBCT2DReconstructor::setReportingParameters(bool verbose, uint32_t reportKthIteration, std::string intermediatePrefix)
+void BasePBCT2DReconstructor::setReportingParameters(bool verbose,
+                                                     uint32_t reportKthIteration,
+                                                     std::string intermediatePrefix,
+                                                     bool disableExpensiveReporting)
 {
     this->verbose = verbose;
     this->reportKthIteration = reportKthIteration;
     this->intermediatePrefix = intermediatePrefix;
+    this->disableExpensiveReporting = disableExpensiveReporting;
 }
 
 double BasePBCT2DReconstructor::adjointProductTest()

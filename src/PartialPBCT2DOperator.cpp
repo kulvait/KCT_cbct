@@ -119,12 +119,11 @@ void PartialPBCT2DOperator::useJacobiVectorCLCode()
 }
 
 int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
+                                        double zLevel2DOrigin,
                                         double voxelSpacingX,
                                         double voxelSpacingY,
-                                        double voxelSpacingZ,
                                         double volumeCenterX,
-                                        double volumeCenterY,
-                                        double volumeCenterZ)
+                                        double volumeCenterY)
 {
     if(geometries.size() != pzblock_maxsize)
     {
@@ -136,6 +135,7 @@ int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Ge
         LOGI << ERR;
     }
     this->geometries = geometries;
+    this->zLevel2DOrigin = zLevel2DOrigin;
     scalingFactorVector.clear();
     float scalingFactor;
     for(uint32_t k = 0; k != geometries.size(); k++)
@@ -144,8 +144,8 @@ int PartialPBCT2DOperator::problemSetup(std::vector<std::shared_ptr<geometry::Ge
         scalingFactor = 1.0f / G->pixelSpacing();
         scalingFactorVector.emplace_back(scalingFactor);
     }
-    voxelSizes = cl_double3({ voxelSpacingX, voxelSpacingY, voxelSpacingZ });
-    volumeCenter = cl_double3({ volumeCenterX, volumeCenterY, volumeCenterZ });
+    voxelSizes = cl_double3({ voxelSpacingX, voxelSpacingY, 1.0 });
+    volumeCenter = cl_double3({ volumeCenterX, volumeCenterY, 0.0 });
     initReductionBuffers();
     return 0;
 }
@@ -372,7 +372,9 @@ int PartialPBCT2DOperator::project_partial(uint32_t QID,
         if(i >= geometries_from && i < geometries_to)
         {
             G = geometries[i];
-            double Z_LEVEL2D = xslab_z_offset + static_cast<double>(xslab_vdimz_local) / 2.0;
+            // Slice centers are at integer z, block center of slices [offset, offset+count-1]
+            double Z_LEVEL2D
+                = zLevel2DOrigin + static_cast<double>(xslab_z_offset) + 0.5 * (static_cast<double>(xslab_vdimz_local) - 1.0);
             G->projectionMatrixPXAsVector3((double*)&CM, Z_LEVEL2D);
             scalingFactor = scalingFactorVector[i];
             IND = i - geometries_from;

@@ -79,13 +79,16 @@ public:
 
     void useJacobiVectorCLCode();
 
+    /**
+     * @param zLevel2DOrigin Geometry z coordinate of volume slice 0. Slice k is evaluated at
+     * z = zLevel2DOrigin + k, each z-block of the volume uses the matrix at its center slice.
+     */
     int problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
+                     double zLevel2DOrigin,
                      double voxelSpacingX,
                      double voxelSpacingY,
-                     double voxelSpacingZ,
                      double volumeCenterX = 0.0,
-                     double volumeCenterY = 0.0,
-                     double volumeCenterZ = 0.0);
+                     double volumeCenterY = 0.0);
 
     int allocateXBuffers(uint32_t xBufferCount);
     int allocateBBuffers(uint32_t bBufferCount);
@@ -151,9 +154,9 @@ protected:
     cl_uint2 pdims_uint;
 
     // Problem setup variables
-    double voxelSpacingX, voxelSpacingY, voxelSpacingZ;
     cl_double3 voxelSizes;
     cl_double3 volumeCenter;
+    double zLevel2DOrigin = 0.0;
     std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries;
     std::vector<float> scalingFactorVector;
 

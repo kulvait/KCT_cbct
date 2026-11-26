@@ -57,7 +57,7 @@ public:
     uint64_t totalVolumeSize;
     uint32_t slabFrom = 0;
     uint32_t slabSize = 0;
-    uint32_t baseOffset = 0;
+    double zLevel2DOrigin = 0.0;
     double tikhonovLambdaL2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaV2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaLaplace2D = std::numeric_limits<float>::quiet_NaN();
@@ -119,9 +119,12 @@ void Args::defineArguments()
     // Reconstruction geometry
     bool includeVolumeSizez = false;
     addVolumeSizeArgs(includeVolumeSizez);
-    og_geometry->add_option(
-        "--slab-from", slabFrom,
-        "Use for slab reconstruction, reconstruct only part of the projection data.");
+    og_geometry->add_option("--z-level2d-origin", zLevel2DOrigin,
+                            "Geometry z coordinate of detector row 0, row k is evaluated at "
+                            "z = zLevel2DOrigin + k. The reconstructed slab is evaluated at its center row "
+                            "zLevel2DOrigin + slabFrom + (slabSize - 1) / 2. "
+                            "Matters only for projection matrices with nonzero z component.");
+    og_geometry->add_option("--slab-from", slabFrom, "Use for slab reconstruction, reconstruct only part of the projection data.");
     og_geometry->add_option("--slab-size", slabSize,
                             "Use for slab reconstruction, reconstruct only part of the projection "
                             "data, 0 means reconstruct up to dimy.");
@@ -144,8 +147,7 @@ void Args::defineArguments()
                          "that is nice to have for convergence graph but requires additional "
                          "projection per itteration. [defaults to %s]",
                          disableExpensiveReporting ? "true" : "false");
-    cliApp->add_flag("--disable-expensive-reporting,!--no-disable-expensive-reporting",
-                     disableExpensiveReporting, optstr);
+    cliApp->add_flag("--disable-expensive-reporting,!--no-disable-expensive-reporting", disableExpensiveReporting, optstr);
 }
 
 int Args::postParse()
@@ -161,8 +163,7 @@ int Args::postParse()
     io::DenFileInfo inf(inputProjections);
     if(pmi.dimz() != inf.dimz())
     {
-        ERR = io::xprintf("Incompatible number of %d projections with %d projection matrices",
-                          inf.dimz(), pmi.dimz());
+        ERR = io::xprintf("Incompatible number of %d projections with %d projection matrices", inf.dimz(), pmi.dimz());
         LOGE << ERR;
         return -1;
     }
@@ -188,15 +189,12 @@ int Args::postParse()
     }
     totalVolumeSize = uint64_t(volumeSizeX) * uint64_t(volumeSizeY) * uint64_t(slabSize);
     projectionFrameSize = static_cast<uint64_t>(projectionSizeX) * static_cast<uint64_t>(slabSize);
-    totalProjectionSize
-        = uint64_t(projectionSizeX) * uint64_t(slabSize) * uint64_t(projectionSizeZ);
-    LOGD << io::xprintf("Projection (x,y,z) = (%d, %d, %d), totalProjectionSize=%lu",
-                        projectionSizeX, projectionSizeY, projectionSizeZ, totalProjectionSize);
+    totalProjectionSize = uint64_t(projectionSizeX) * uint64_t(slabSize) * uint64_t(projectionSizeZ);
+    LOGD << io::xprintf("Projection (x,y,z) = (%d, %d, %d), totalProjectionSize=%lu", projectionSizeX, projectionSizeY, projectionSizeZ,
+                        totalProjectionSize);
     if(inf.dimz() != pmi.dimz())
     {
-        ERR = io::xprintf(
-            "Projection matrices count %d is different from number of projections %d.", pmi.dimz(),
-            inf.dimz());
+        ERR = io::xprintf("Projection matrices count %d is different from number of projections %d.", pmi.dimz(), inf.dimz());
         LOGE << ERR;
         return -1;
     }
@@ -227,24 +225,21 @@ int Args::postParse()
     if(initialVectorX0 != "")
     {
         io::DenFileInfo x0inf(initialVectorX0);
-        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy()
-           || volumeSizeZ != x0inf.dimz())
+        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy() || volumeSizeZ != x0inf.dimz())
         {
 
             ERR = io::xprintf("Declared dimensions of volume (%d, %d, %d) and the "
                               "dimensions of x0 (%d, %d, %d) does not match!",
-                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(),
-                              x0inf.dimz());
+                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(), x0inf.dimz());
             LOGE << ERR;
             return -1;
         }
         DenSupportedType dataType = x0inf.getElementType();
         if(dataType != DenSupportedType::FLOAT32)
         {
-            std::string ERR
-                = io::xprintf("The file %s has declared data type %s but this implementation "
-                              "only supports FLOAT32 files.",
-                              initialVectorX0.c_str(), DenSupportedTypeToString(dataType).c_str());
+            std::string ERR = io::xprintf("The file %s has declared data type %s but this implementation "
+                                          "only supports FLOAT32 files.",
+                                          initialVectorX0.c_str(), DenSupportedTypeToString(dataType).c_str());
             LOGE << ERR;
             return -1;
         }
@@ -252,14 +247,12 @@ int Args::postParse()
     if(diagonalPreconditioner != "")
     {
         io::DenFileInfo x0inf(diagonalPreconditioner);
-        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy()
-           || volumeSizeZ != x0inf.dimz())
+        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy() || volumeSizeZ != x0inf.dimz())
         {
 
             ERR = io::xprintf("Declared dimensions of volume (%d, %d, %d) and the "
                               "dimensions of x0 (%d, %d, %d) does not match!",
-                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(),
-                              x0inf.dimz());
+                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(), x0inf.dimz());
             LOGE << ERR;
             return -1;
         }
@@ -268,8 +261,7 @@ int Args::postParse()
         {
             ERR = io::xprintf("The file %s has declared data type %s but this implementation "
                               "only supports FLOAT32.",
-                              diagonalPreconditioner.c_str(),
-                              DenSupportedTypeToString(dataType).c_str());
+                              diagonalPreconditioner.c_str(), DenSupportedTypeToString(dataType).c_str());
             LOGE << ERR;
             return -1;
         }
@@ -287,8 +279,7 @@ int Args::postParse()
     }
     if(useBarrierCalls && static_cast<int>(barrierArraySize) > static_cast<int>(localMemSize) / 4 - 9)
     {
-        ERR = io::xprintf("Array of size %d can not be allocated on given device, maximum is %d!",
-                          barrierArraySize, localMemSize / 4 - 9);
+        ERR = io::xprintf("Array of size %d can not be allocated on given device, maximum is %d!", barrierArraySize, localMemSize / 4 - 9);
     }
     return 0;
 }
@@ -326,21 +317,16 @@ int main(int argc, char* argv[])
         std::shared_ptr<geometry::Geometry2DParallelI> geometry;
         for(std::size_t k = 0; k != geometryReader->count(); k++)
         {
-            geometry
-                = std::make_shared<geometry::Geometry2DParallel>(geometryReader->readGeometry(k));
+            geometry = std::make_shared<geometry::Geometry2DParallel>(geometryReader->readGeometry(k));
             geometryVector.emplace_back(geometry);
         }
-        cl::NDRange projectorLocalNDRange
-            = cl::NDRange(ARG.projectorLocalNDRange[0], ARG.projectorLocalNDRange[1],
-                          ARG.projectorLocalNDRange[2]);
+        cl::NDRange projectorLocalNDRange = cl::NDRange(ARG.projectorLocalNDRange[0], ARG.projectorLocalNDRange[1], ARG.projectorLocalNDRange[2]);
         cl::NDRange backprojectorLocalNDRange
-            = cl::NDRange(ARG.backprojectorLocalNDRange[0], ARG.backprojectorLocalNDRange[1],
-                          ARG.backprojectorLocalNDRange[2]);
+            = cl::NDRange(ARG.backprojectorLocalNDRange[0], ARG.backprojectorLocalNDRange[1], ARG.backprojectorLocalNDRange[2]);
         float* projection = new float[ARG.totalProjectionSize];
         io::DenFileInfo inputProjectionInfo(ARG.inputProjections);
         bool readxmajorprojection = false;
-        inputProjectionInfo.readIntoArray<float>(projection, readxmajorprojection, 0, 0,
-                                                 ARG.slabFrom, ARG.slabSize);
+        inputProjectionInfo.readIntoArray<float>(projection, readxmajorprojection, 0, 0, ARG.slabFrom, ARG.slabSize);
         float* volume = new float[ARG.totalVolumeSize];
         std::string startPath;
         startPath = io::getParent(ARG.outputVolume);
@@ -349,8 +335,7 @@ int main(int argc, char* argv[])
         startPath = io::xprintf("%s/%s_", startPath.c_str(), bname.c_str());
         LOGI << io::xprintf("startpath=%s", startPath.c_str());
         std::shared_ptr<CGLSPBCT2DReconstructor> cgls = std::make_shared<CGLSPBCT2DReconstructor>(
-            ARG.projectionSizeX, ARG.slabSize, ARG.projectionSizeZ, ARG.volumeSizeX,
-            ARG.volumeSizeY, ARG.slabSize, ARG.CLitemsPerWorkgroup);
+            ARG.projectionSizeX, ARG.slabSize, ARG.projectionSizeZ, ARG.volumeSizeX, ARG.volumeSizeY, ARG.slabSize, ARG.CLitemsPerWorkgroup);
         cgls->setReportingParameters(ARG.verbose, ARG.reportKthIteration, startPath);
         // testing
         //    io::readBytesFrom("/tmp/X.den", 6, (uint8_t*)volume, ARG.totalVolumeSize *
@@ -366,21 +351,17 @@ int main(int argc, char* argv[])
         {
             cgls->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
         }
-        int ecd = cgls->initializeOpenCL(ARG.CLplatformID, &ARG.CLdeviceIDs[0],
-                                         ARG.CLdeviceIDs.size(), xpath, ARG.CLdebug, ARG.CLrelaxed,
+        int ecd = cgls->initializeOpenCL(ARG.CLplatformID, &ARG.CLdeviceIDs[0], ARG.CLdeviceIDs.size(), xpath, ARG.CLdebug, ARG.CLrelaxed,
                                          projectorLocalNDRange, backprojectorLocalNDRange);
         if(ecd < 0)
         {
-            std::string ERR
-                = io::xprintf("Could not initialize OpenCL platform %d.", ARG.CLplatformID);
+            std::string ERR = io::xprintf("Could not initialize OpenCL platform %d.", ARG.CLplatformID);
             LOGE << ERR;
             KCTERR(ERR);
         }
         bool X0initialized = false;
-        float geometryAtY = ARG.voxelSizeY
-            * (static_cast<float>(ARG.slabFrom) + 0.5f * static_cast<float>(ARG.slabSize));
-        cgls->problemSetup(geometryVector, geometryAtY, ARG.voxelSizeX, ARG.voxelSizeY,
-                           ARG.voxelSizeZ, ARG.volumeCenterX, ARG.volumeCenterY, ARG.volumeCenterZ);
+        double Z_LEVEL2D = ARG.zLevel2DOrigin + static_cast<double>(ARG.slabFrom) + 0.5 * (static_cast<double>(ARG.slabSize) - 1.0);
+        cgls->problemSetup(geometryVector, Z_LEVEL2D, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
         ecd = cgls->initializeVectors(projection, volume, X0initialized);
         if(ecd != 0)
         {
@@ -404,8 +385,7 @@ int main(int argc, char* argv[])
         cgls->simpleBackprojection(backprojectorScalingType);
         bool volumexmajor = true;
         bool writexmajor = true;
-        io::DenFileInfo::create3DDenFileFromArray(volume, volumexmajor, ARG.outputVolume,
-                                                  io::DenSupportedType::FLOAT32, ARG.volumeSizeX,
+        io::DenFileInfo::create3DDenFileFromArray(volume, volumexmajor, ARG.outputVolume, io::DenSupportedType::FLOAT32, ARG.volumeSizeX,
                                                   ARG.volumeSizeY, ARG.slabSize, writexmajor);
         delete[] volume;
         delete[] projection;

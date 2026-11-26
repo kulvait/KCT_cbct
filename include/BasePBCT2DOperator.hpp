@@ -77,14 +77,17 @@ public:
 
     void useJacobiVectorCLCode();
 
+    /**
+     * @param Z_LEVEL2D Geometry z coordinate at which all projection matrices are evaluated, the
+     * whole volume (slab) uses this single level. Callers pass the slab center row
+     * zLevel2DOrigin + slabFrom + (slabSize - 1) / 2, rows are at integer z.
+     */
     int problemSetup(std::vector<std::shared_ptr<geometry::Geometry2DParallelI>> geometries,
                      double Z_LEVEL2D,
                      double voxelSpacingX,
                      double voxelSpacingY,
-                     double voxelSpacingZ,
                      double volumeCenterX = 0.0,
-                     double volumeCenterY = 0.0,
-                     double volumeCenterZ = 0.0);
+                     double volumeCenterY = 0.0);
 
     int allocateXBuffers(uint32_t xBufferCount);
     int allocateBBuffers(uint32_t bBufferCount);

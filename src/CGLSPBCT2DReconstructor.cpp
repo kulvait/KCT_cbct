@@ -29,7 +29,10 @@ int CGLSPBCT2DReconstructor::reconstruct(uint32_t maxIterations, float errCondit
     {
         project(*x_buf, *AdirectionVector_bbuf);
         algFLOATvector_A_equals_A_plus_cB(*discrepancy_bbuf, *AdirectionVector_bbuf, -1.0f, BDIM);
-        norm = std::sqrt(normBBuffer_barrier_double(*discrepancy_bbuf));
+        if(!disableExpensiveReporting)
+        {
+            norm = std::sqrt(normBBuffer_barrier_double(*discrepancy_bbuf));
+        }
         reportTime("Projection x0", false, true);
     } else
     {
@@ -41,9 +44,12 @@ int CGLSPBCT2DReconstructor::reconstruct(uint32_t maxIterations, float errCondit
     residualNorm2_old = normXBuffer_barrier_double(*residualVector_xbuf);
     reportTime("Backprojection 0", false, true);
     NR0 = std::sqrt(residualNorm2_old);
-    if(useVolumeAsInitialX0)
+    if(useVolumeAsInitialX0 && !disableExpensiveReporting)
     {
-        LOGI << io::xprintf_green("\n|b|=%0.1f, |Ax_0-b|=%0.1f, %0.1f%% of |b|, |AT(Ax0-b)|=%0.1f", NB0, norm, 100.0 * norm / NB0, NR0);
+        LOGI << io::xprintf_green("\n|b|=%0.1f, |Ax_0-b|=%0.10f, %0.1f%% of |b|, |AT(Ax0-b)|=%0.1f", NB0, norm, 100.0 * norm / NB0, NR0);
+    } else if(useVolumeAsInitialX0)
+    {
+        LOGI << io::xprintf_green("\n|b|=%0.1f, |AT(Ax0-b)|=%0.1f", NB0, NR0);
     } else
     {
         LOGI << io::xprintf_green("\n|b|=%0.1f, |AT b|=%0.1f", NB0, NR0);
@@ -100,7 +106,7 @@ int CGLSPBCT2DReconstructor::reconstruct(uint32_t maxIterations, float errCondit
         // BasePBCT2DReconstructor::writeVolume(*x_buf,
         //                                      io::xprintf("cgls_x_buf_it%02d.den", iteration));
     }
-    LOGI << io::xprintf_green("\nIteration %d: |Ax-b|=%0.1f representing %0.2f%% of |b|.", iteration, norm, 100.0 * norm / NB0);
+    LOGI << io::xprintf_green("\nIteration %d: |Ax-b|=%0.10f representing %0.2f%% of |b|.", iteration, norm, 100.0 * norm / NB0);
     Q[0]->enqueueReadBuffer(*x_buf, CL_TRUE, 0, sizeof(float) * XDIM, x);
     return 0;
 }
@@ -588,13 +594,24 @@ int CGLSPBCT2DReconstructor::reconstructTikhonov(uint32_t maxIterations,
     {
         Q[0]->enqueueFillBuffer<cl_float>(*x_buf, FLOATZERO, 0, XDIM * sizeof(float));
     }
+    // Initial data-term discrepancy norm, only for logging. With left preconditioning it is
+    // |W(Ax0-b)| to be comparable with NB0=|W b|. Regularization parts are not included.
+    bool reportInitialDiscrepancy = useVolumeAsInitialX0 && !disableExpensiveReporting;
     if(leftPreconditioner_bbuf != nullptr)
     {
         algFLOATvector_A_equals_A_times_B(*discrepancy_bbuf, *leftPreconditioner_bbuf, BDIM);
         algFLOATvector_C_equals_A_times_B(*discrepancy_bbuf, *leftPreconditioner_bbuf, *tmp_b_buf, BDIM);
+        if(reportInitialDiscrepancy)
+        {
+            norm = std::sqrt(normBBuffer_barrier_double(*discrepancy_bbuf));
+        }
         backproject(*tmp_b_buf, *residualVector_xbuf);
     } else
     {
+        if(reportInitialDiscrepancy)
+        {
+            norm = std::sqrt(normBBuffer_barrier_double(*discrepancy_bbuf));
+        }
         backproject(*discrepancy_bbuf, *residualVector_xbuf);
     }
     tikhonovMatrixActionOnDiscrepancyToUpdateResidualVector(*residualVector_xbuf);
@@ -610,6 +627,19 @@ int CGLSPBCT2DReconstructor::reconstructTikhonov(uint32_t maxIterations,
     }
     reportTime("Backprojection 0", false, true);
     NR0 = std::sqrt(residualNorm2_old);
+    const char* bLabel = leftPreconditioner_bbuf != nullptr ? "|W b|" : "|b|";
+    const char* discrepancyLabel = leftPreconditioner_bbuf != nullptr ? "|W(Ax0-b)|" : "|Ax0-b|";
+    if(reportInitialDiscrepancy)
+    {
+        LOGI << io::xprintf_green("\n%s=%0.1f, %s=%0.10f, %0.1f%% of %s, |AT(Ax0-b)|=%0.1f", bLabel, NB0, discrepancyLabel, norm,
+                                  100.0 * norm / NB0, bLabel, NR0);
+    } else if(useVolumeAsInitialX0)
+    {
+        LOGI << io::xprintf_green("\n%s=%0.1f, |AT(Ax0-b)|=%0.1f", bLabel, NB0, NR0);
+    } else
+    {
+        LOGI << io::xprintf_green("\n%s=%0.1f, |AT b|=%0.1f", bLabel, NB0, NR0);
+    }
     project(*directionVector_xbuf, *AdirectionVector_bbuf);
     if(leftPreconditioner_bbuf != nullptr)
     {
@@ -800,6 +830,10 @@ int CGLSPBCT2DReconstructor::reconstructDiagonalPreconditioner(std::shared_ptr<c
         project(*x_buf, *AdirectionVector_bbuf);
         reportTime("Projection x0", blockingReport, true);
         algFLOATvector_A_equals_A_plus_cB(*discrepancy_bbuf, *AdirectionVector_bbuf, -1.0, BDIM);
+        if(!disableExpensiveReporting)
+        {
+            norm = std::sqrt(normBBuffer_barrier_double(*discrepancy_bbuf));
+        }
     } else
     {
         Q[0]->enqueueFillBuffer<cl_float>(*x_buf, FLOATZERO, 0, XDIM * sizeof(float));
@@ -810,9 +844,18 @@ int CGLSPBCT2DReconstructor::reconstructDiagonalPreconditioner(std::shared_ptr<c
     algFLOATvector_C_equals_A_times_B(*residualVector_xbuf, *invertedpreconditioner_xbuf, *preconditionedResidualVector_xbuf, XDIM);
     algFLOATvector_copy(*preconditionedResidualVector_xbuf, *directionVector_xbuf, XDIM);
     residualNorm2_old = scalarProductXBuffer_barrier_double(*residualVector_xbuf, *preconditionedResidualVector_xbuf);
-    NR0 = std::sqrt(residualNorm2_old);
-    // DEBUG
+    // NR0 is the unpreconditioned |AT(Ax0-b)|, the iteration log compares NX=|AT(Ax-b)| against it
     NR0 = std::sqrt(normXBuffer_barrier_double(*residualVector_xbuf));
+    if(useVolumeAsInitialX0 && !disableExpensiveReporting)
+    {
+        LOGI << io::xprintf_green("\n|b|=%0.1f, |Ax0-b|=%0.10f, %0.1f%% of |b|, |AT(Ax0-b)|=%0.1f", NB0, norm, 100.0 * norm / NB0, NR0);
+    } else if(useVolumeAsInitialX0)
+    {
+        LOGI << io::xprintf_green("\n|b|=%0.1f, |AT(Ax0-b)|=%0.1f", NB0, NR0);
+    } else
+    {
+        LOGI << io::xprintf_green("\n|b|=%0.1f, |AT b|=%0.1f", NB0, NR0);
+    }
     setTimestamp(blockingReport);
     project(*directionVector_xbuf, *AdirectionVector_bbuf);
     reportTime("Projection 1", blockingReport, true);
