@@ -3,13 +3,14 @@
 #include <regex>
 #include <string>
 
+#include "OPENCL/ArgumentsCLSettings.hpp"
 #include "OPENCL/OpenCLManager.hpp"
 #include "PROG/Arguments.hpp"
 #include "rawop.h"
 
 namespace KCT::util {
 
-class CArmArguments : public virtual Arguments
+class CArmArguments : public ArgumentsCLSettings
 {
 public:
     // Dimensions
@@ -55,8 +56,7 @@ public:
     bool useNoScaling = false;
     bool useBarrierCalls = false;
     bool useElevationCorrection = false;
-    int barrierArraySize = -1; // Guess it
-    // int barrierArraySize = 7680; ... To fit Intel
+    // barrierArraySize is in ArgumentsCLSettings
     bool useCenterVoxelProjector = false;
     bool useSiddonProjector = false;
     uint32_t probesPerEdge = 1;
@@ -68,24 +68,10 @@ public:
     bool backprojectorNaturalScaling = false;
     bool backprojectorKaczmarzScaling = false;
 
-    // OpenCL
-    std::string CLplatformString = "";
-    uint32_t CLplatformID = 0;
-    std::vector<uint32_t> CLdeviceIDs;
-    std::vector<uint32_t> backprojectorLocalNDRange = { 0, 1, 1 };
-    std::vector<uint32_t> projectorLocalNDRange = { 0, 1, 1 };
-    bool CLdebug = false;
-    bool CLrelaxed = false;
-    uint32_t CLitemsPerWorkgroup = 256;
-    // Returns minimum CL_DEVICE_LOCAL_MEM_SIZE
-    uint64_t parsePlatformString(bool verbose = false);
+    // OpenCL settings and parsePlatformString() are in ArgumentsCLSettings
 
 protected:
     CArmArguments(int argc, char* argv[], std::string appName);
-
-    // From parsePlatformString()
-    void insertDeviceID(uint32_t deviceID, uint32_t devicesOnPlatform);
-    void fillDevicesList(std::string commaSeparatedEntries, uint32_t CLplatformID);
 
     void addGeometryGroup();
     void addVolumeSizeArgs(bool includeSizez = true);
@@ -97,13 +83,7 @@ protected:
     void addBasisGroup();
     void addBasisSpecificationArgs(bool includeBasisSize = true);
 
-    void addSettingsGroup();
-    void addCLSettingsGroup();
     void addSettingsArgs();
-    void addCLSettingsArgs();
-    void addProjectorLocalNDRangeArgs();
-    void addBackprojectorLocalNDRangeArgs();
-    void addRelaxedArg();
 
     // Projector setup
     void addProjectorSettingsGroups();
@@ -115,13 +95,9 @@ protected:
     void addBackprojectorScalingArgs();
 
     CLI::Option_group* og_basis = nullptr;
-    CLI::Option_group* og_settings = nullptr;
     CLI::Option_group* og_projectorsettings = nullptr;
     CLI::Option_group* og_projectortypesettings = nullptr;
-    CLI::Option_group* og_cl_settings = nullptr;
 
-    CLI::Option* opt_cl_backprojectorlocalrange = nullptr;
-    CLI::Option* opt_cl_projectorlocalrange = nullptr;
     CLI::Option* opt_cl_localarraysize = nullptr;
 };
 } // namespace KCT::util

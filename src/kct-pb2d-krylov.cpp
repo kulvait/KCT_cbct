@@ -21,7 +21,7 @@
 #include "PDHGPBCT2DReconstructor.hpp"
 
 // Internal libraries
-#include "CArmArguments.hpp"
+#include "PROG/ArgumentsPBCT2D.hpp"
 #include "DEN/DenFileInfo.hpp"
 #include "DEN/DenFrame2DReader.hpp"
 #include "DEN/DenGeometry2DParallelReader.hpp"
@@ -39,37 +39,34 @@ using namespace KCT::io;
 
 /**Arguments parsed by the main function.
  */
-class Args : public CArmArguments, public ArgumentsForce
+class Args : public ArgumentsPBCT2D, public ArgumentsForce
 {
 public:
     Args(int argc, char** argv, std::string programName)
         : Arguments(argc, argv, programName)
-        , CArmArguments(argc, argv, programName)
+        , ArgumentsPBCT2D(argc, argv, programName)
         , ArgumentsForce(argc, argv, programName){};
     int preParse() { return 0; };
     int postParse();
     void defineArguments();
     bool useJacobiPreconditioning = false;
     bool useSumPreconditioning = false;
-    int threads = 1;
-    // It is evaluated from -0.5, pixels are centerred at integer coordinates
     uint64_t totalProjectionSize;
     uint64_t projectionFrameSize;
     uint64_t totalVolumeSize;
-    double zLevel2DOrigin = 0.0;
-    uint32_t slabFrom = 0;
-    uint32_t slabSize = 0;
     double tikhonovLambdaL2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaV2 = std::numeric_limits<float>::quiet_NaN();
     double tikhonovLambdaLaplace2D = std::numeric_limits<float>::quiet_NaN();
-    bool noFrameOffset = false;
     std::string initialVectorX0;
     std::string outputVolume;
     std::string inputProjectionMatrices;
-    std::string inputDetectorTilts;
     std::string inputProjections;
     std::string diagonalPreconditioner;
     std::string inputWeightsFile;
+    // First slice to read from --x0 and --diagonal-preconditioner, 0 for slab sized files
+    uint32_t x0SlabFrom = 0;
+    uint32_t preconditionerSlabFrom = 0;
+    int resolveVolumeFile(const std::string& f, const std::string& optionName, uint32_t& zFrom);
     bool cgls = false;
     bool glsqr = false;
 
@@ -94,7 +91,6 @@ public:
     float relaxationParameter = 1.0f;
     bool verbose = true;
     bool disableExpensiveReporting = false;
-    bool elevationCorrection = false;
 };
 
 /**Argument parsing
@@ -115,17 +111,11 @@ void Args::defineArguments()
         ->check(CLI::ExistingFile);
     cliApp
         ->add_option("input_projection_matrices", inputProjectionMatrices,
-                     "Projection matrices of parallel ray geometry to be input of the computation."
-                     "Files in FLOAT64 DEN format that contains projection matricess to process "
-                     "with the dimensions [4,2,dimz].")
+                     "Projection matrices of 2D parallel ray geometry, FLOAT64 DEN file with the "
+                     "dimensions [4,1,dimz] or [4,2,dimz], where only the first row is used.")
         ->required()
         ->check(CLI::ExistingFile);
-    cliApp->add_option("output_volume", outputVolume, "Output volume")->required();
-    optstr = "Detector tilt encoded as positive cosine between normal to the detector and surface "
-             "orthogonal to incomming rays. FLOAT64 file of the dimensions (1, 1, dimz). If no "
-             "file is supplied, orthogonality of incomming rays to the detector is assumed, that "
-             "effectivelly means all these parameters are 1.0.";
-    cliApp->add_option("--detectorTilt", inputDetectorTilts, optstr);
+    cliApp->add_option("output_volume", outputVolume, "Output volume FLOAT32 [volume-sizex, volume-sizey, slab-size]")->required();
     // START reconstruction algorithms
     CLI::Option_group* og_reconstructionAlgorithm
         = cliApp->add_option_group("Reconstruction algorithm", "Algorithm that will be used for the reconstruction.");
@@ -217,22 +207,13 @@ void Args::defineArguments()
     // Force switch
     addForceArgs();
     // Reconstruction geometry
-    bool includeVolumeSizez = false;
-    addVolumeSizeArgs(includeVolumeSizez);
-    og_geometry->add_option("--z-level2d-origin", zLevel2DOrigin,
-                            "Geometry z coordinate of detector row 0, row k is evaluated at "
-                            "z = zLevel2DOrigin + k. The reconstructed slab is evaluated at its center row "
-                            "zLevel2DOrigin + slabFrom + (slabSize - 1) / 2. "
-                            "Matters only for projection matrices with nonzero z component.");
-    og_geometry->add_option("--slab-from", slabFrom, "Use for slab reconstruction, reconstruct only part of the projection data.");
-    og_geometry->add_option("--slab-size", slabSize,
-                            "Use for slab reconstruction, reconstruct only part of the projection "
-                            "data, 0 means reconstruct up to dimy.");
+    addVolumeSizeArgs();
+    addSlabArgs("detector rows of the input projections");
     addVolumeCenterArgs();
     addVoxelSizeArgs();
 
     // Program flow parameters
-    addSettingsArgs();
+    addIterationArgs();
     addCLSettingsArgs();
     addProjectorLocalNDRangeArgs();
     addBackprojectorLocalNDRangeArgs();
@@ -247,7 +228,9 @@ void Args::defineArguments()
                          "projection per itteration. [defaults to %s]",
                          disableExpensiveReporting ? "true" : "false");
     cliApp->add_flag("--disable-expensive-reporting,!--no-disable-expensive-reporting", disableExpensiveReporting, optstr);
-    og_settings->add_option("--x0", initialVectorX0, "Specify x0 vector, zero by default.");
+    og_settings->add_option("--x0", initialVectorX0,
+                            "Specify x0 vector, zero by default. FLOAT32 volume of the size of the slab or of the full "
+                            "volume with as many slices as the projections have rows, from which the slab is taken.");
     str = io::xprintf("Ordered subset level, number of subsets to be used, 1 for "
                       "classical SART. [defaults to %d]",
                       ossartSubsetCount);
@@ -273,6 +256,37 @@ void Args::defineArguments()
     // END PDHG options
 }
 
+/**
+ * Volume file of the reconstructed slab, either of the size of the slab or of the full volume,
+ * which has as many slices as the projections have rows, in which case the slab is read from it.
+ *
+ * @param zFrom First slice of the file to read.
+ */
+int Args::resolveVolumeFile(const std::string& f, const std::string& optionName, uint32_t& zFrom)
+{
+    io::DenFileInfo inf(f);
+    if(inf.getElementType() != DenSupportedType::FLOAT32)
+    {
+        LOGE << io::xprintf("The file %s of %s has data type %s but only FLOAT32 is supported.", f.c_str(), optionName.c_str(),
+                            DenSupportedTypeToString(inf.getElementType()).c_str());
+        return -1;
+    }
+    if(inf.dimx() == volumeSizeX && inf.dimy() == volumeSizeY && inf.dimz() == slabSize)
+    {
+        zFrom = 0;
+    } else if(inf.dimx() == volumeSizeX && inf.dimy() == volumeSizeY && inf.dimz() == projectionSizeY)
+    {
+        zFrom = slabFrom;
+    } else
+    {
+        LOGE << io::xprintf("The dimensions (%d, %d, %d) of %s %s match neither the slab (%d, %d, %d) nor the full volume (%d, %d, %d).",
+                            inf.dimx(), inf.dimy(), inf.dimz(), optionName.c_str(), f.c_str(), volumeSizeX, volumeSizeY, slabSize, volumeSizeX,
+                            volumeSizeY, projectionSizeY);
+        return -1;
+    }
+    return 0;
+}
+
 int Args::postParse()
 {
     std::string ERR;
@@ -293,24 +307,16 @@ int Args::postParse()
     projectionSizeX = inf.dimx();
     projectionSizeY = inf.dimy();
     projectionSizeZ = inf.dimz();
-    if(slabFrom >= projectionSizeY)
+    if(glsqr || psirt || sirt || ossart)
     {
-        ERR = io::xprintf("Inconsistent slab spec!");
-        LOGE << ERR;
+        LOGE << "CGLS and PDHG are the only algorithms yet implemented for 2D parallel rays geometry.";
         return -1;
     }
-    if(slabSize == 0)
+    if(resolveSlab(projectionSizeY, "detector rows of the input projections") != 0)
     {
-        slabSize = projectionSizeY - slabFrom;
+        return -1;
     }
     volumeSizeZ = slabSize;
-    uint32_t slabTo = slabFrom + slabSize;
-    if(slabTo > projectionSizeY)
-    {
-        ERR = io::xprintf("Inconsistent slab spec!");
-        LOGE << ERR;
-        return -1;
-    }
     totalVolumeSize = uint64_t(volumeSizeX) * uint64_t(volumeSizeY) * uint64_t(slabSize);
     projectionFrameSize = static_cast<uint64_t>(projectionSizeX) * static_cast<uint64_t>(slabSize);
     totalProjectionSize = uint64_t(projectionSizeX) * uint64_t(slabSize) * uint64_t(projectionSizeZ);
@@ -346,49 +352,13 @@ int Args::postParse()
         LOGE << ERR;
         return -1;
     }
-    if(initialVectorX0 != "")
+    if(initialVectorX0 != "" && resolveVolumeFile(initialVectorX0, "--x0", x0SlabFrom) != 0)
     {
-        io::DenFileInfo x0inf(initialVectorX0);
-        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy() || volumeSizeZ != x0inf.dimz())
-        {
-
-            ERR = io::xprintf("Declared dimensions of volume (%d, %d, %d) and the "
-                              "dimensions of x0 (%d, %d, %d) does not match!",
-                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(), x0inf.dimz());
-            LOGE << ERR;
-            return -1;
-        }
-        DenSupportedType dataType = x0inf.getElementType();
-        if(dataType != DenSupportedType::FLOAT32)
-        {
-            std::string ERR = io::xprintf("The file %s has declared data type %s but this implementation "
-                                          "only supports FLOAT32 files.",
-                                          initialVectorX0.c_str(), DenSupportedTypeToString(dataType).c_str());
-            LOGE << ERR;
-            return -1;
-        }
+        return -1;
     }
-    if(diagonalPreconditioner != "")
+    if(diagonalPreconditioner != "" && resolveVolumeFile(diagonalPreconditioner, "--diagonal-preconditioner", preconditionerSlabFrom) != 0)
     {
-        io::DenFileInfo x0inf(diagonalPreconditioner);
-        if(volumeSizeX != x0inf.dimx() || volumeSizeY != x0inf.dimy() || volumeSizeZ != x0inf.dimz())
-        {
-
-            ERR = io::xprintf("Declared dimensions of volume (%d, %d, %d) and the "
-                              "dimensions of x0 (%d, %d, %d) does not match!",
-                              volumeSizeX, volumeSizeY, volumeSizeZ, x0inf.dimx(), x0inf.dimy(), x0inf.dimz());
-            LOGE << ERR;
-            return -1;
-        }
-        DenSupportedType dataType = x0inf.getElementType();
-        if(dataType != DenSupportedType::FLOAT32)
-        {
-            ERR = io::xprintf("The file %s has declared data type %s but this implementation "
-                              "only supports FLOAT32.",
-                              diagonalPreconditioner.c_str(), DenSupportedTypeToString(dataType).c_str());
-            LOGE << ERR;
-            return -1;
-        }
+        return -1;
     }
     if(inputWeightsFile != "")
     {
@@ -411,22 +381,12 @@ int Args::postParse()
             return -1;
         }
     }
-    bool barrierAdjustSize = false;
-    if(useBarrierCalls && barrierArraySize == -1)
+    bool barrierImplemented = true;
+    if(resolveProjectorAndPlatform(barrierImplemented) != 0)
     {
-        barrierAdjustSize = true;
+        return -1;
     }
-    uint64_t localMemSize = parsePlatformString();
-    if(barrierAdjustSize)
-    {
-        barrierArraySize = static_cast<int>(localMemSize) / 4 - 16; // 9 shall be sufficient but for memory alignment
-        LOGI << io::xprintf("Setting LOCALARRAYSIZE=%d for optimal performance.", barrierArraySize);
-    }
-    if(useBarrierCalls && static_cast<int>(barrierArraySize) > static_cast<int>(localMemSize) / 4 - 9)
-    {
-        ERR = io::xprintf("Array of size %d can not be allocated on given device, maximum is %d!", barrierArraySize, localMemSize / 4 - 9);
-    }
-    double voxelSizeAvg = (voxelSizeX + voxelSizeY + voxelSizeZ) / 3.0;
+    double voxelSizeAvg = (voxelSizeX + voxelSizeY) / 2.0;
     if(pdhg_tau < 0.0)
     {
         pdhg_tau = -pdhg_tau;
@@ -490,7 +450,7 @@ int main(int argc, char* argv[])
         if(ARG.initialVectorX0 != "")
         {
             io::DenFileInfo iv(ARG.initialVectorX0);
-            iv.readIntoArray(volume, readxmajorvolume, 0, 0, 0, 0, ARG.slabFrom, ARG.slabSize);
+            iv.readIntoArray(volume, readxmajorvolume, 0, 0, 0, 0, ARG.x0SlabFrom, ARG.slabSize);
         }
         std::string startPath;
         startPath = io::getParent(ARG.outputVolume);
@@ -507,17 +467,8 @@ int main(int argc, char* argv[])
             // testing
             //    io::readBytesFrom("/tmp/X.den", 6, (uint8_t*)volume, ARG.totalVolumeSize *
             //       4);
-            if(ARG.useSiddonProjector)
-            {
-                cgls->initializeSiddonProjector(ARG.probesPerEdge, ARG.probesPerEdge);
-            } else if(ARG.useTTProjector)
-            {
-
-                cgls->initializeTTProjector();
-            } else
-            {
-                cgls->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
-            }
+            // Siddon is rejected in postParse
+            cgls->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
             if(!std::isnan(ARG.tikhonovLambdaL2) || !std::isnan(ARG.tikhonovLambdaV2) || !std::isnan(ARG.tikhonovLambdaLaplace2D))
             {
                 cgls->initializeVolumeConvolution();
@@ -577,7 +528,7 @@ int main(int argc, char* argv[])
                 {
                     float* preconditionerVolume = new float[ARG.totalVolumeSize];
                     io::DenFileInfo dpInfo(ARG.diagonalPreconditioner);
-                    io::readBytesFrom(ARG.diagonalPreconditioner, dpInfo.getOffset(), (uint8_t*)preconditionerVolume, ARG.totalVolumeSize * 4);
+                    dpInfo.readIntoArray<float>(preconditionerVolume, true, 0, 0, 0, 0, ARG.preconditionerSlabFrom, ARG.slabSize);
                     cgls->reconstructDiagonalPreconditioner(preconditionerVolume, ARG.maxIterationCount, ARG.stoppingRelativeError);
                     delete[] preconditionerVolume;
                 } else
@@ -596,17 +547,8 @@ int main(int argc, char* argv[])
             std::shared_ptr<PDHGPBCT2DReconstructor> pdhg = std::make_shared<PDHGPBCT2DReconstructor>(
                 ARG.projectionSizeX, ARG.slabSize, ARG.projectionSizeZ, ARG.volumeSizeX, ARG.volumeSizeY, ARG.slabSize, ARG.CLitemsPerWorkgroup);
             // pdhg > setReportingParameters(ARG.verbose, ARG.reportKthIteration, startPath);
-            if(ARG.useSiddonProjector)
-            {
-                pdhg->initializeSiddonProjector(ARG.probesPerEdge, ARG.probesPerEdge);
-            } else if(ARG.useTTProjector)
-            {
-
-                pdhg->initializeTTProjector();
-            } else
-            {
-                pdhg->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
-            }
+            // Siddon is rejected in postParse
+            pdhg->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
             pdhg->initializeVolumeConvolution();
             pdhg->initializeProximal();
             pdhg->initializeGradient();

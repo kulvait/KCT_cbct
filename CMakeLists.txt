@@ -330,7 +330,7 @@ target_include_directories(kct-pb-krylov PUBLIC ${OpenCL_INCLUDE_DIRS})
 target_git_version_init(kct-pb-krylov)
 install (TARGETS kct-pb-krylov RUNTIME DESTINATION .)
 
-SET(KCTPB2DKRYLOV_SOURCES src/kct-pb2d-krylov.cpp src/Kniha.cpp src/BasePBCT2DReconstructor.cpp src/BasePBCT2DOperator.cpp src/AlgorithmsBarrierBuffers.cpp src/CArmArguments.cpp src/CGLSPBCT2DReconstructor.cpp src/NDRange/NDRangeHelper.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp src/PDHGPBCT2DReconstructor.cpp)
+SET(KCTPB2DKRYLOV_SOURCES src/kct-pb2d-krylov.cpp src/PROG/ArgumentsPBCT2D.cpp src/Kniha.cpp src/BasePBCT2DReconstructor.cpp src/BasePBCT2DOperator.cpp src/AlgorithmsBarrierBuffers.cpp src/CGLSPBCT2DReconstructor.cpp src/NDRange/NDRangeHelper.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp src/PDHGPBCT2DReconstructor.cpp)
 add_executable(kct-pb2d-krylov ${KCTPB2DKRYLOV_SOURCES})
 set_target_properties(
     kct-pb2d-krylov
@@ -368,7 +368,7 @@ target_link_libraries (kct-pb-projector ${CMAKE_THREAD_LIBS_INIT})
 target_git_version_init(kct-pb-projector)
 install (TARGETS kct-pb-projector RUNTIME DESTINATION .)
 
-SET(PB2DPROJECTOR_SOURCES src/kct-pb2d-projector.cpp src/Kniha.cpp src/AlgorithmsBarrierBuffers.cpp src/CArmArguments.cpp src/alg/PartialParallelBeam2DProjector.cpp src/PartialPBCT2DOperator.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp src/NDRange/NDRangeHelper.cpp)
+SET(PB2DPROJECTOR_SOURCES src/kct-pb2d-projector.cpp src/PROG/ArgumentsPBCT2D.cpp src/Kniha.cpp src/AlgorithmsBarrierBuffers.cpp src/alg/PartialParallelBeam2DProjector.cpp src/PartialPBCT2DOperator.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp src/NDRange/NDRangeHelper.cpp)
 add_executable(kct-pb2d-projector ${PB2DPROJECTOR_SOURCES})
 set_target_properties(
     kct-pb2d-projector
@@ -406,7 +406,7 @@ target_link_libraries(kct-pb-backprojector CTIOL_OPENCL)
 target_git_version_init(kct-pb-backprojector)
 install (TARGETS kct-pb-backprojector RUNTIME DESTINATION .)
 
-SET(PB2D_BACKPROJECTOR_SOURCES src/kct-pb2d-backprojector.cpp src/Kniha.cpp src/AlgorithmsBarrierBuffers.cpp src/CArmArguments.cpp src/BasePBCT2DReconstructor.cpp src/BasePBCT2DOperator.cpp src/CGLSPBCT2DReconstructor.cpp src/NDRange/NDRangeHelper.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp)
+SET(PB2D_BACKPROJECTOR_SOURCES src/kct-pb2d-backprojector.cpp src/PROG/ArgumentsPBCT2D.cpp src/Kniha.cpp src/AlgorithmsBarrierBuffers.cpp src/BasePBCT2DReconstructor.cpp src/BasePBCT2DOperator.cpp src/CGLSPBCT2DReconstructor.cpp src/NDRange/NDRangeHelper.cpp src/NDRange/PBCT2DLocalNDRangeFactory.cpp)
 add_executable(kct-pb2d-backprojector ${PB2D_BACKPROJECTOR_SOURCES})
 set_target_properties(
     kct-pb2d-backprojector

@@ -16,7 +16,7 @@
 #include "gitversion/version.h"
 
 // Internal libraries
-#include "CArmArguments.hpp"
+#include "PROG/ArgumentsPBCT2D.hpp"
 #include "DEN/DenAsyncFrame2DWritter.hpp"
 #include "DEN/DenFileInfo.hpp"
 #include "DEN/DenFrame2DReader.hpp"
@@ -35,74 +35,24 @@ using namespace KCT::util;
 
 /**Arguments parsed by the main function.
  */
-class Args : public CArmArguments, public ArgumentsFramespec, public ArgumentsForce
+class Args : public ArgumentsPBCT2D, public ArgumentsFramespec, public ArgumentsForce
 {
 public:
     Args(int argc, char** argv, std::string programName)
         : Arguments(argc, argv, programName)
-        , CArmArguments(argc, argv, programName)
+        , ArgumentsPBCT2D(argc, argv, programName)
         , ArgumentsFramespec(argc, argv, programName)
         , ArgumentsForce(argc, argv, programName){};
     int preParse() { return 0; };
-    int postParse()
-    {
-        std::string ERR;
-        if(!force)
-        {
-            if(io::pathExists(outputProjection))
-            {
-                ERR = "Error: output file already exists, use --force to force overwrite.";
-                LOGE << ERR;
-                return -1;
-            }
-        }
-        // How many projection matrices is there in total
-        io::DenFileInfo pmi(inputProjectionMatrices);
-        // Number of projections equals the size of the frames vector
-        fillFramesVector(pmi.dimz());
-        projectionSizeZ = frames.size();
-        io::DenFileInfo inf(inputVolume);
-        volumeSizeX = inf.dimx();
-        volumeSizeY = inf.dimy();
-        volumeSizeZ = inf.dimz();
-        totalVolumeSize = uint64_t(volumeSizeX) * uint64_t(volumeSizeY) * uint64_t(volumeSizeZ);
-        totalProjectionSize = uint64_t(projectionSizeX) * uint64_t(projectionSizeY) * uint64_t(projectionSizeZ);
-        if(totalVolumeSize > INT_MAX)
-        {
-            LOGW << io::xprintf("Volume size %lu is bigger than INT_MAX=%lu.", totalVolumeSize, INT_MAX);
-        }
-        // End parsing arguments
-        if(totalProjectionSize > INT_MAX)
-        {
-            LOGW << io::xprintf("Total projection size %lu is bigger than INT_MAX=%lu.", totalProjectionSize, INT_MAX);
-        }
-        io::DenSupportedType t = inf.getElementType();
-        if(t != io::DenSupportedType::FLOAT32)
-        {
-            ERR = io::xprintf("This program supports FLOAT32 volumes only but the supplied "
-                              "projection file %s is "
-                              "of type %s",
-                              inputVolume.c_str(), io::DenSupportedTypeToString(t).c_str());
-            LOGE << ERR;
-            return -1;
-        }
-        parsePlatformString();
-        return 0;
-    }
+    int postParse();
     void defineArguments();
-    // It is evaluated from -0.5, pixels are centerred at integer coordinates
-    // Here (0,0,0) is in the center of the volume
     uint64_t totalVolumeSize;
     uint64_t totalProjectionSize;
     // For 0 set it to 2147483648;
     // Negative means do not use partial projector implementation
     int64_t partialProjectorBytesize = -1;
-    uint32_t baseOffset = 0;
-    double zLevel2DOrigin = 0.0;
-    bool noFrameOffset = false;
     std::string inputVolume;
     std::string inputProjectionMatrices;
-    std::string inputDetectorTilts;
     std::string outputProjection;
     std::string rightHandSide = "";
 };
@@ -120,43 +70,93 @@ void Args::defineArguments()
     cliApp->add_option("input_volume", inputVolume, "Volume to project FLOAT32 [sizex, sizey, sizez]")->required()->check(CLI::ExistingFile);
     cliApp
         ->add_option("input_projection_matrices", inputProjectionMatrices,
-                     "Projection matrices of parallel ray geometry to be input of the computation."
-                     "Files in FLOAT64 DEN format that contains projection matricess to process "
-                     "with the dimensions [3,1,dimz].")
+                     "Projection matrices of 2D parallel ray geometry, FLOAT64 DEN file with the "
+                     "dimensions [4,1,dimz] or [4,2,dimz], where only the first row is used.")
         ->required()
         ->check(CLI::ExistingFile);
-    cliApp->add_option("output_projection", outputProjection, "Output projection")->required();
-    optstr = "Detector tilt encoded as positive cosine between normal to the detector and surface "
-             "orthogonal to incomming rays. FLOAT64 file of the dimensions (1, 1, dimz). If no "
-             "file is supplied, orthogonality of incomming rays to the detector is assumed, that "
-             "effectivelly means all these parameters are 1.0.";
-    cliApp->add_option("--detectorTilt", inputDetectorTilts, optstr);
+    cliApp->add_option("output_projection", outputProjection, "Output projection FLOAT32 [projection-sizex, slab-size, frames]")->required();
     optstr = io::xprintf("If this parameter is negative, no partitioning is to be performed. "
                          "If it is zero, partial projection implementation with default bytesize of the arrays "
                          "will be used, if it is positive, the parameter is interpretted as a maximal size of "
                          "the memory block on the host device [defaults to %ld].",
                          partialProjectorBytesize);
     cliApp->add_option("--partial-projection-bytesize", partialProjectorBytesize, optstr);
-    addForceArgs();
-    addFramespecArgs();
-    addCuttingVoxelProjectorArgs(true);
-    addTTProjectorArgs();
-    addSiddonProjectorArgs();
-    addCenterVoxelProjectorArgs();
-    cliApp->add_option("-b,--base_offset", baseOffset, "Base offset of projections indexing.");
     cliApp->add_option("--right-hand-side", rightHandSide,
                        "If the parameter is specified, then we also compute the norm of the right hand "
-                       "side from the projected vector.");
+                       "side from the projected vector. FLOAT32 file of the dimensions of the output projection.")
+        ->check(CLI::ExistingFile);
+    addForceArgs();
+    addFramespecArgs();
+    addProjectorArgs();
     addProjectionSizeArgs();
-    addProjectorLocalNDRangeArgs();
-    addVolumeCenterArgs();
+    addSlabArgs("slices of the input volume");
     addVoxelSizeArgs();
-    og_geometry->add_option("--z-level2d-origin", zLevel2DOrigin,
-                            "Geometry z coordinate of volume slice 0, slice k is evaluated at "
-                            "z = zLevel2DOrigin + k. Each partition block of slices is evaluated at its center slice. "
-                            "Matters only for projection matrices with nonzero z component.");
+    addVolumeCenterArgs();
     addCLSettingsArgs();
+    addProjectorLocalNDRangeArgs();
     addRelaxedArg();
+}
+
+int Args::postParse()
+{
+    std::string ERR;
+    if(!force)
+    {
+        if(io::pathExists(outputProjection))
+        {
+            ERR = "Error: output file already exists, use --force to force overwrite.";
+            LOGE << ERR;
+            return -1;
+        }
+    }
+    // How many projection matrices is there in total
+    io::DenFileInfo pmi(inputProjectionMatrices);
+    // Number of projections equals the size of the frames vector
+    fillFramesVector(pmi.dimz());
+    projectionSizeZ = frames.size();
+    io::DenFileInfo inf(inputVolume);
+    io::DenSupportedType t = inf.getElementType();
+    if(t != io::DenSupportedType::FLOAT32)
+    {
+        ERR = io::xprintf("This program supports FLOAT32 volumes only but the supplied "
+                          "volume file %s is of type %s",
+                          inputVolume.c_str(), io::DenSupportedTypeToString(t).c_str());
+        LOGE << ERR;
+        return -1;
+    }
+    if(resolveSlab(inf.dimz(), "slices of the input volume") != 0)
+    {
+        return -1;
+    }
+    volumeSizeX = inf.dimx();
+    volumeSizeY = inf.dimy();
+    volumeSizeZ = slabSize;
+    projectionSizeY = slabSize;
+    totalVolumeSize = uint64_t(volumeSizeX) * uint64_t(volumeSizeY) * uint64_t(volumeSizeZ);
+    totalProjectionSize = uint64_t(projectionSizeX) * uint64_t(projectionSizeY) * uint64_t(projectionSizeZ);
+    if(totalVolumeSize > INT_MAX)
+    {
+        LOGW << io::xprintf("Volume size %lu is bigger than INT_MAX=%lu.", totalVolumeSize, INT_MAX);
+    }
+    if(totalProjectionSize > INT_MAX)
+    {
+        LOGW << io::xprintf("Total projection size %lu is bigger than INT_MAX=%lu.", totalProjectionSize, INT_MAX);
+    }
+    if(!rightHandSide.empty())
+    {
+        io::DenFileInfo rhs(rightHandSide);
+        if(rhs.dimx() != projectionSizeX || rhs.dimy() != projectionSizeY || rhs.dimz() != projectionSizeZ
+           || rhs.getElementType() != io::DenSupportedType::FLOAT32)
+        {
+            ERR = io::xprintf("The right hand side %s shall be FLOAT32 of the dimensions (%d, %d, %d) "
+                              "of the output projection.",
+                              rightHandSide.c_str(), projectionSizeX, projectionSizeY, projectionSizeZ);
+            LOGE << ERR;
+            return -1;
+        }
+    }
+    bool barrierImplemented = false; // Partial projector does not implement barrier calls
+    return resolveProjectorAndPlatform(barrierImplemented);
 }
 
 int main(int argc, char* argv[])
@@ -211,17 +211,8 @@ int main(int argc, char* argv[])
     PartialParallelBeam2DProjector PBCVP(ARG.projectionSizeX, ARG.projectionSizeY, ARG.projectionSizeZ, ARG.volumeSizeX, ARG.volumeSizeY,
                                          ARG.volumeSizeZ, ARG.CLitemsPerWorkgroup, partialProjectionBytesize);
     // PBCVP.initializeAllAlgorithms();
-    if(ARG.useSiddonProjector)
-    {
-        PBCVP.getCTOperator()->initializeSiddonProjector(ARG.probesPerEdge, ARG.probesPerEdge);
-    } else if(ARG.useTTProjector)
-    {
-
-        PBCVP.getCTOperator()->initializeTTProjector();
-    } else
-    {
-        PBCVP.getCTOperator()->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
-    }
+    // Siddon and barrier calls are rejected in postParse
+    PBCVP.getCTOperator()->initializeCVPProjector(ARG.useBarrierCalls, ARG.barrierArraySize);
     int ecd = PBCVP.getCTOperator()->initializeOpenCL(ARG.CLplatformID, &ARG.CLdeviceIDs[0], ARG.CLdeviceIDs.size(), xpath, ARG.CLdebug,
                                                       ARG.CLrelaxed, projectorLocalNDRange, backprojectorLocalNDRange);
     if(ecd < 0)
@@ -229,7 +220,9 @@ int main(int argc, char* argv[])
         std::string ERR = io::xprintf("Could not initialize OpenCL platform %d.", ARG.CLplatformID);
         KCTERR(ERR);
     }
-    PBCVP.getCTOperator()->problemSetup(geometryVector, ARG.zLevel2DOrigin, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
+    // Operator indexes slices from the start of the slab
+    double zLevel2DOriginSlab = ARG.zLevel2DOrigin + static_cast<double>(ARG.slabFrom);
+    PBCVP.getCTOperator()->problemSetup(geometryVector, zLevel2DOriginSlab, ARG.voxelSizeX, ARG.voxelSizeY, ARG.volumeCenterX, ARG.volumeCenterY);
     float* volume = new float[ARG.totalVolumeSize];
     float* projection = new float[ARG.totalProjectionSize];
     float* projection_rhs = nullptr;
@@ -240,7 +233,7 @@ int main(int argc, char* argv[])
     bool readxmajorvolume = true;
     bool readxmajorprojection = false;
     LOGI << io::xprintf("Reading input volume into array of the size %lu", ARG.totalVolumeSize);
-    inputVolumeInfo.readIntoArray<float>(volume, readxmajorvolume);
+    inputVolumeInfo.readIntoArray<float>(volume, readxmajorvolume, 0, 0, 0, 0, ARG.slabFrom, ARG.slabSize);
     if(!ARG.rightHandSide.empty())
     {
         LOGD << io::xprintf(io::xprintf("Initialize RHS by file %s.", ARG.rightHandSide.c_str()));

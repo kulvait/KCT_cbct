@@ -194,6 +194,7 @@ void Args::defineArguments()
         ->required()
         ->check(CLI::ExistingFile);
 
+    addSettingsGroup();
     og_settings->add_flag("--glsqr", glsqr, "Perform GLSQR instead of CGLS.");
     og_settings->add_option(
         "--x0", initialVectorX0,
