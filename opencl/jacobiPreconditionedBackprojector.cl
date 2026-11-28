@@ -1,12 +1,12 @@
 //==============================jacobiPreconditionedBackprojector.cl=====================================
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectEdgeValues(global float* projection,
-                                   private double16 CM,
-                                   private double3 v,
-                                   private int PX,
-                                   private double value,
-                                   private double3 voxelSizes,
-                                   private int2 pdims)
+static inline float backprojectEdgeValues(global float* projection,
+                                          private double16 CM,
+                                          private double3 v,
+                                          private int PX,
+                                          private double value,
+                                          private double3 voxelSizes,
+                                          private int2 pdims)
 {
     float ADD = 0.0;
     double3 v_down, v_up;

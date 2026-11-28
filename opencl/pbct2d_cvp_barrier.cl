@@ -1,9 +1,9 @@
 //==============================pbct2d_cvp.cl=====================================
-void inline PB2DInsertVerticalValuesBarrier(global const float* restrict volumePtr,
-                                            private uint volumeStride,
-                                            local float* restrict projectionPtr,
-                                            private uint numValues,
-                                            private float factor)
+static inline void PB2DInsertVerticalValuesBarrier(global const float* restrict volumePtr,
+                                                   private uint volumeStride,
+                                                   local float* restrict projectionPtr,
+                                                   private uint numValues,
+                                                   private float factor)
 {
     float val;
     for(uint i = 0; i != numValues; i++)
@@ -17,7 +17,7 @@ void inline PB2DInsertVerticalValuesBarrier(global const float* restrict volumeP
     }
 }
 
-inline REAL PB2DExactPolygonPartBarrierOriginal(const REAL PQ,
+static inline REAL PB2DExactPolygonPartBarrierOriginal(const REAL PQ,
                                          const REAL PX_inc1,
                                          const REAL PX_inc2,
                                          const REAL PX_inc3)
@@ -54,10 +54,10 @@ inline REAL PB2DExactPolygonPartBarrierOriginal(const REAL PQ,
 // PX_min + PX_inc3 is in maximal corner
 // clang-format on
 // I don't need first test because I have assured PX_inc1!=0 when calling this procedure
-inline REAL PB2DExactPolygonPartBarrier(const REAL PQ,
-                                        const REAL PX_inc1,
-                                        const REAL PX_inc2,
-                                        const REAL PX_inc3)
+static inline REAL PB2DExactPolygonPartBarrier(const REAL PQ,
+                                               const REAL PX_inc1,
+                                               const REAL PX_inc2,
+                                               const REAL PX_inc3)
 {
     if(PQ < PX_inc1)
     {
@@ -74,7 +74,7 @@ inline REAL PB2DExactPolygonPartBarrier(const REAL PQ,
     }
 }
 
-void inline FLOAT_pbct2d_cutting_voxel_project_barrier_local_pxinc1iszero(
+static inline void FLOAT_pbct2d_cutting_voxel_project_barrier_local_pxinc1iszero(
     global const float* restrict voxelPointer,
     local float* restrict projection,
     private int2 pdims,
@@ -135,7 +135,7 @@ void inline FLOAT_pbct2d_cutting_voxel_project_barrier_local_pxinc1iszero(
     }
 }
 
-void inline FLOAT_pbct2d_cutting_voxel_project_barrier_local(
+static inline void FLOAT_pbct2d_cutting_voxel_project_barrier_local(
     global const float* restrict voxelPointer,
     local float* restrict projection,
     private int2 pdims,

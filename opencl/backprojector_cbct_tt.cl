@@ -1,13 +1,13 @@
 //==============================backprojector_cbct_tt.cl=====================================
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectVericalFootprints(global const float* projection,
-                                          private double footprintX,
-                                          private int PX,
-                                          private double PY_inc0,
-                                          private double PY_inc1,
-                                          private double PY_inc2,
-                                          private double PY_inc3,
-                                          private int2 pdims)
+static inline float backprojectVericalFootprints(global const float* projection,
+                                                 private double footprintX,
+                                                 private int PX,
+                                                 private double PY_inc0,
+                                                 private double PY_inc1,
+                                                 private double PY_inc2,
+                                                 private double PY_inc3,
+                                                 private int2 pdims)
 {
     double footprint = 0.0f;
     double intervalLength;

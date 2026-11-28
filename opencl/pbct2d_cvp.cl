@@ -1,9 +1,9 @@
 //==============================pbct2d_cvp.cl=====================================
-void inline PB2DInsertVerticalValues(global const float* restrict volumePtr,
-                                     private uint volumeStride,
-                                     global float* restrict projectionPtr,
-                                     private uint numValues,
-                                     private float factor)
+static inline void PB2DInsertVerticalValues(global const float* restrict volumePtr,
+                                            private uint volumeStride,
+                                            global float* restrict projectionPtr,
+                                            private uint numValues,
+                                            private float factor)
 {
     float val;
     for(uint i = 0; i != numValues; i++)
@@ -17,9 +17,9 @@ void inline PB2DInsertVerticalValues(global const float* restrict volumePtr,
     }
 }
 
-void inline PB2DInsertVerticalProducts(global float* restrict projectionPtr,
-                                       private uint numValues,
-                                       private float value)
+static inline void PB2DInsertVerticalProducts(global float* restrict projectionPtr,
+                                              private uint numValues,
+                                              private float value)
 {
     float val = value * value;
     for(uint i = 0; i != numValues; i++)
@@ -56,7 +56,7 @@ void inline PB2DInsertVerticalProducts(global float* restrict projectionPtr,
 // given index but we need to achieve p \in [0,1] and q\in[0,1] so that we have to solve it
 // individually
 // I put it int the way to greedy select the biggest area possible
-inline REAL PB2DExactPolygonPart(
+static inline REAL PB2DExactPolygonPart(
     const REAL PX, const REAL PX_xyx0, const REAL PX_xyx1, const REAL PX_xyx2, const REAL PX_xyx3)
 {
     const REAL FX = PX_xyx1 - PX_xyx0;

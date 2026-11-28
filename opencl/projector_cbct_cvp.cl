@@ -11,7 +11,7 @@
  *
  * @return Parametrization of the line that maps to PX.
  */
-inline double intersectionXTime(double PX, double PX_A, double PX_B)
+static inline double intersectionXTime(double PX, double PX_A, double PX_B)
 {
     if(PX_A == PX_B)
     {
@@ -46,17 +46,17 @@ inline double intersectionXTime(double PX, double PX_A, double PX_B)
  * @param v_cw Output first coordinate that maps to PX on the parametrized piecewise line
  * v0,v3,v2,v1.
  */
-inline double exactIntersectionPoints(const double PX,
-                                      const double3* v0,
-                                      const double3* v1,
-                                      const double3* v2,
-                                      const double3* v3,
-                                      const double* PX_xyx0,
-                                      const double* PX_xyx1,
-                                      const double* PX_xyx2,
-                                      const double* PX_xyx3,
-                                      const double16 CM,
-                                      double3* centroid)
+static inline double exactIntersectionPoints(const double PX,
+                                             const double3* v0,
+                                             const double3* v1,
+                                             const double3* v2,
+                                             const double3* v3,
+                                             const double* PX_xyx0,
+                                             const double* PX_xyx1,
+                                             const double* PX_xyx2,
+                                             const double* PX_xyx3,
+                                             const double16 CM,
+                                             double3* centroid)
 {
     double p, q, tmp, totalweight;
     double3 v_cw, v_xyx;
@@ -144,17 +144,17 @@ inline double exactIntersectionPoints(const double PX,
     }
 }
 
-inline double exactIntersectionPoints0(const double PX,
-                                       const double3* v0,
-                                       const double3* v1,
-                                       const double3* v2,
-                                       const double3* v3,
-                                       const double* PX_xyx0,
-                                       const double* PX_xyx1,
-                                       const double* PX_xyx2,
-                                       const double* PX_xyx3,
-                                       const double16 CM,
-                                       double3* centroid)
+static inline double exactIntersectionPoints0(const double PX,
+                                              const double3* v0,
+                                              const double3* v1,
+                                              const double3* v2,
+                                              const double3* v3,
+                                              const double* PX_xyx0,
+                                              const double* PX_xyx1,
+                                              const double* PX_xyx2,
+                                              const double* PX_xyx3,
+                                              const double16 CM,
+                                              double3* centroid)
 {
     const double3 Fvector = CM.s012 - PX * CM.s89a;
     const double3 vd1 = (*v1) - (*v0);
@@ -250,17 +250,17 @@ inline double exactIntersectionPoints0(const double PX,
     }
 }
 
-inline double exactIntersectionPoints0_stable743(const double PX,
-                                                 const double3* v0,
-                                                 const double3* v1,
-                                                 const double3* v2,
-                                                 const double3* v3,
-                                                 const double* PX_xyx0,
-                                                 const double* PX_xyx1,
-                                                 const double* PX_xyx2,
-                                                 const double* PX_xyx3,
-                                                 const double16 CM,
-                                                 double3* centroid)
+static inline double exactIntersectionPoints0_stable743(const double PX,
+                                                        const double3* v0,
+                                                        const double3* v1,
+                                                        const double3* v2,
+                                                        const double3* v3,
+                                                        const double* PX_xyx0,
+                                                        const double* PX_xyx1,
+                                                        const double* PX_xyx2,
+                                                        const double* PX_xyx3,
+                                                        const double16 CM,
+                                                        double3* centroid)
 {
     double p, q, tmp, totalweight;
     double3 v_cw, v_xyx, shift;
@@ -371,16 +371,16 @@ inline double exactIntersectionPoints0_stable743(const double PX,
  * @param v_cw Output first coordinate that maps to PX on the parametrized piecewise line
  * v0,v3,v2,v1.
  */
-inline double findIntersectionPoints(const double PX,
-                                     const double3* v0,
-                                     const double3* v1,
-                                     const double3* v2,
-                                     const double3* v3,
-                                     const double* PX_xyx0,
-                                     const double* PX_xyx1,
-                                     const double* PX_xyx2,
-                                     const double* PX_xyx3,
-                                     double3* centroid)
+static inline double findIntersectionPoints(const double PX,
+                                            const double3* v0,
+                                            const double3* v1,
+                                            const double3* v2,
+                                            const double3* v3,
+                                            const double* PX_xyx0,
+                                            const double* PX_xyx1,
+                                            const double* PX_xyx2,
+                                            const double* PX_xyx3,
+                                            double3* centroid)
 {
     double p, q, tmp, totalweight;
     double3 v_cw, v_xyx;
@@ -544,7 +544,7 @@ double computeSquareSize(double2 abc)
  * - The input matrix must be regular (non-singular). If the determinant is zero, the
  *   function returns a matrix of all zeros.
  */
-REAL16 inline invert_CM(const REAL16 CM)
+static inline REAL16 invert_CM(const REAL16 CM)
 {
     // Precompute terms to avoid recomputation
     REAL ei_fh = CM.s5 * CM.sa - CM.s6 * CM.s9; // e*i - f*h
@@ -584,7 +584,7 @@ REAL16 inline invert_CM(const REAL16 CM)
     );
 }
 
-REAL inline squared_focal_length(const REAL16 CM)
+static inline REAL squared_focal_length(const REAL16 CM)
 {
     // Precompute the dot products
     REAL p0 = dot(CM.s012, CM.s89a); // dot(CM.s012, CM.s89a)

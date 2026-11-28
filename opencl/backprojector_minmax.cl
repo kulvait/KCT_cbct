@@ -2,13 +2,13 @@
 #define DROPNOTIRRADIATED
 
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectMinMaxEdgeValues(global const float* projection,
-                                         private REAL16 CM,
-                                         private REAL3 v,
-                                         private int PX,
-                                         private REAL scaledCutArea,
-                                         private REAL3 voxelSizes,
-                                         private int2 pdims)
+static inline float backprojectMinMaxEdgeValues(global const float* projection,
+                                                private REAL16 CM,
+                                                private REAL3 v,
+                                                private int PX,
+                                                private REAL scaledCutArea,
+                                                private REAL3 voxelSizes,
+                                                private int2 pdims)
 {
     const REAL3 distanceToEdge = (REAL3)(ZERO, ZERO, HALF * voxelSizes.s2);
     const REAL3 v_up = v + distanceToEdge;

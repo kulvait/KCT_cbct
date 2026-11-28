@@ -8,22 +8,22 @@
  *
  * @return
  */
-double inline gamma1(double a, double b, double intervalLength)
+static inline double gamma1(double a, double b, double intervalLength)
 {
     return (b * b - a * a) / (2 * intervalLength);
 }
 
-double inline gamma2(double a, double b) { return b - a; }
+static inline double gamma2(double a, double b) { return b - a; }
 
 /// insertEdgeValues(factor, V, P, projection, pdims);
-void inline insertVericalFootprints(global float* projection,
-                                    private double footprintX,
-                                    private int PX,
-                                    private double PY_inc0,
-                                    private double PY_inc1,
-                                    private double PY_inc2,
-                                    private double PY_inc3,
-                                    private int2 pdims)
+static inline void insertVericalFootprints(global float* projection,
+                                           private double footprintX,
+                                           private int PX,
+                                           private double PY_inc0,
+                                           private double PY_inc1,
+                                           private double PY_inc2,
+                                           private double PY_inc3,
+                                           private int2 pdims)
 {
     double footprint;
     double intervalLength;

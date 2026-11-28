@@ -1,13 +1,13 @@
 //==============================projector_old.cl=====================================
 
 /// insertEdgeValues(factor, V, P, projection, pdims);
-void inline insertEdgeValues(global float* projection,
-                             private double16 CM, 
-                             private double3 v,
-                             private int PX, 
-                             private double value,
-                             private double3 voxelSizes,
-                             private int2 pdims)
+static inline void insertEdgeValues(global float* projection,
+                                    private double16 CM, 
+                                    private double3 v,
+                                    private int PX, 
+                                    private double value,
+                                    private double3 voxelSizes,
+                                    private int2 pdims)
 {
     double3 v_down, v_up;
     double PY_down, PY_up;
@@ -93,7 +93,7 @@ void inline insertEdgeValues(global float* projection,
  *
  * @return Parametrization of the line that maps to PX.
  */
-inline double intersectionXTime(double PX, double PX_A, double PX_B)
+static inline double intersectionXTime(double PX, double PX_A, double PX_B)
 {
     if(PX_A == PX_B)
     {
@@ -128,16 +128,16 @@ inline double intersectionXTime(double PX, double PX_A, double PX_B)
  * @param v_cw Output first coordinate that maps to PX on the parametrized piecewise line
  * v0,v3,v2,v1.
  */
-inline double findIntersectionPoints(const double PX,
-                                     const double3* v0,
-                                     const double3* v1,
-                                     const double3* v2,
-                                     const double3* v3,
-                                     const double* PX_ccw0,
-                                     const double* PX_ccw1,
-                                     const double* PX_ccw2,
-                                     const double* PX_ccw3,
-                                     double3* centroid)
+static inline double findIntersectionPoints(const double PX,
+                                            const double3* v0,
+                                            const double3* v1,
+                                            const double3* v2,
+                                            const double3* v3,
+                                            const double* PX_ccw0,
+                                            const double* PX_ccw1,
+                                            const double* PX_ccw2,
+                                            const double* PX_ccw3,
+                                            double3* centroid)
 {
     double p, q, tmp, totalweight;
     double3 v_cw, v_ccw, shift;
@@ -279,7 +279,7 @@ double computeSquareSize(double2 abc)
     return 0; // This is not gonna happen
 }
 
-inline uint voxelIndex(uint i, uint j, uint k, int4 vdims)
+static inline uint voxelIndex(uint i, uint j, uint k, int4 vdims)
 {
     return i + j * vdims.x + k * vdims.x * vdims.y;
 }

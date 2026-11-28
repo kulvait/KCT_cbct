@@ -74,12 +74,12 @@
     ADD += projection[PJ_max] * (leastLambda - lastLambda);
 
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectExactEdgeValues0(global const float* projection,
-                                         private REAL16 CM,
-                                         private REAL3 v,
-                                         private int PX,
-                                         private REAL3 voxelSizes,
-                                         private int2 pdims)
+static inline float backprojectExactEdgeValues0(global const float* projection,
+                                                private REAL16 CM,
+                                                private REAL3 v,
+                                                private int PX,
+                                                private REAL3 voxelSizes,
+                                                private int2 pdims)
 {
     projection = projection + PX * pdims.y;
     const REAL3 distanceToEdge = (REAL3)(ZERO, ZERO, HALF * voxelSizes.s2);
@@ -111,7 +111,7 @@ float inline backprojectExactEdgeValues0(global const float* projection,
 }
 
 #ifdef ELEVATIONCORRECTION
-float inline backprojectExactEdgeValues0ElevationCorrection(
+static inline float backprojectExactEdgeValues0ElevationCorrection(
     global const float* projection,
     private REAL16 CM,
     private REAL3 v,
@@ -267,12 +267,12 @@ float inline backprojectExactEdgeValues0ElevationCorrection(
 }
 #endif
 
-float inline backprojectExactEdgeValuesF0(global const float* projection,
-                                          private float16 CM,
-                                          private float3 v,
-                                          private int PX,
-                                          private float3 voxelSizes,
-                                          private int2 pdims)
+static inline float backprojectExactEdgeValuesF0(global const float* projection,
+                                                 private float16 CM,
+                                                 private float3 v,
+                                                 private int PX,
+                                                 private float3 voxelSizes,
+                                                 private int2 pdims)
 {
     projection = projection + PX * pdims.y;
     const float3 distanceToEdge = (float3)(0.0f, 0.0f, 0.5f * voxelSizes.s2);
@@ -304,13 +304,13 @@ float inline backprojectExactEdgeValuesF0(global const float* projection,
 }
 
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectExactEdgeValues(global const float* projection,
-                                        private double16 CM,
-                                        private double3 v,
-                                        private int PX,
-                                        private double value,
-                                        private double3 voxelSizes,
-                                        private int2 pdims)
+static inline float backprojectExactEdgeValues(global const float* projection,
+                                               private double16 CM,
+                                               private double3 v,
+                                               private int PX,
+                                               private double value,
+                                               private double3 voxelSizes,
+                                               private int2 pdims)
 {
     const double3 distanceToEdge = (double3)(0.0, 0.0, 0.5 * voxelSizes.s2);
     const double3 v_up = v + distanceToEdge;
@@ -424,13 +424,13 @@ float inline backprojectExactEdgeValues(global const float* projection,
 }
 
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline backprojectEdgeValues(global float* projection,
-                                   private double16 CM,
-                                   private double3 v,
-                                   private int PX,
-                                   private double value,
-                                   private double3 voxelSizes,
-                                   private int2 pdims)
+static inline float backprojectEdgeValues(global float* projection,
+                                          private double16 CM,
+                                          private double3 v,
+                                          private int PX,
+                                          private double value,
+                                          private double3 voxelSizes,
+                                          private int2 pdims)
 {
     float ADD = 0.0;
     double3 v_down, v_up;

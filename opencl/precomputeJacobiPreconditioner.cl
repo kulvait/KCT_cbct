@@ -1,11 +1,11 @@
 //==============================precomputeJacobiPreconditioner.cl=====================================
 /// backprojectEdgeValues(INDEXfactor, V, P, projection, pdims);
-float inline exactJacobiValues(private double16 CM,
-                               private double3 v,
-                               private int PX,
-                               private double value,
-                               private double3 voxelSizes,
-                               private int2 pdims)
+static inline float exactJacobiValues(private double16 CM,
+                                      private double3 v,
+                                      private int PX,
+                                      private double value,
+                                      private double3 voxelSizes,
+                                      private int2 pdims)
 {
     float ADD = 0.0f;
     float ad;

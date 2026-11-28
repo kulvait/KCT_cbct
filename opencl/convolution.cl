@@ -726,7 +726,7 @@ void kernel FLOATvector_isotropicBackDz_(global const float* restrict F,
     DZ[IND] = out / voxelSizes.z;
 }
 
-float inline power(float x)
+static inline float power(float x)
 {
     return x;
     if(x < 0)

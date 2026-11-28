@@ -29,7 +29,7 @@
     }                                                                                                                                                \
     AtomicAdd_l_f(&projection[PJ_max], (leastLambda - lastLambda) * value);
 
-void inline localEdgeValues0(
+static inline void localEdgeValues0(
     local float* projection, private REAL16 CM, private REAL3 v, private int PX, private REAL value, private REAL3 voxelSizes, private int2 pdims)
 {
     projection = projection + PX * pdims.y;
@@ -67,14 +67,14 @@ void inline localEdgeValues0(
 }
 #ifdef ELEVATIONCORRECTION
 
-void inline localEdgeValues0ElevationCorrection(local float* projection,
-                                                private REAL16 CM,
-                                                private REAL3 v,
-                                                private int PX,
-                                                private REAL value,
-                                                private REAL3 voxelSizes,
-                                                private int2 pdims,
-                                                private REAL corLength) // corLength is scaled to the size of lambda
+static inline void localEdgeValues0ElevationCorrection(local float* projection,
+                                                       private REAL16 CM,
+                                                       private REAL3 v,
+                                                       private int PX,
+                                                       private REAL value,
+                                                       private REAL3 voxelSizes,
+                                                       private int2 pdims,
+                                                       private REAL corLength) // corLength is scaled to the size of lambda
 {
     projection = projection + PX * pdims.y;
     const REAL3 distanceToEdge = (REAL3)(ZERO, ZERO, HALF * voxelSizes.s2);
