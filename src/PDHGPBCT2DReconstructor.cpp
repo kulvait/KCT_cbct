@@ -371,8 +371,8 @@ int PDHGPBCT2DReconstructor::reconstruct(float mu,
     {
         // INFO As primal_xbuf_dx and primal_xbuf_dy are computed I can report norms
         volume_gradient2D(*primal_xbuf, *primal_xbuf_dx, *primal_xbuf_dy);
-        if(iteration == 1)
-        {
+        if(CLdebug && iteration == 1)
+        { // Debugging output of the gradient, only with --debug
             BasePBCT2DReconstructor::writeVolume(
                 *primal_xbuf_dx,
                 io::xprintf("%s_xbuf_x_it%02d.den", intermediatePrefix.c_str(), iteration));
@@ -524,8 +524,8 @@ int PDHGPBCT2DReconstructor::reconstruct(float mu,
         primal_xbuf = primal_xbuf_new;
         primal_xbuf_dx = temp;
 
-        if(iteration % 50 == 0)
-        {
+        if(CLdebug && iteration % 50 == 0)
+        { // Debugging output of the primal variable, only with --debug
             BasePBCT2DReconstructor::writeVolume(
                 *primal_xbuf, io::xprintf("%sx_it%02d.den", intermediatePrefix.c_str(), iteration));
         }

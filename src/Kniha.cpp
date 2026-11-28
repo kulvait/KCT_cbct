@@ -18,6 +18,7 @@ int Kniha::initializeOpenCL(uint32_t platformID, uint32_t* deviceIds, uint32_t d
         err = "Could not initialize OpenCL platform twice.";
         KCTERR(err);
     }
+    CLdebug = debug;
     // Select the first available platform.
     platform = util::OpenCLManager::getPlatform(platformID, true);
     std::string platformName = util::OpenCLManager::getPlatformName(platformID);

@@ -81,6 +81,9 @@ protected:
     const cl_double DOUBLEZERO = 0.0;
     float FLOATONE = 1.0f;
 
+    /// The debug flag of initializeOpenCL (--debug), also enables debugging outputs of the algorithms
+    bool CLdebug = false;
+
     std::string err;
 
     std::vector<std::string> optstrings;
